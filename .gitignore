@@ -118,3 +118,12 @@ frontend/graphify-out/
 !.env.example
 
 .npm-cache/
+
+# ----------------------------------------------------------------------------
+# 8. Dataset tambahan dari tim (dataset_apikah)
+# ----------------------------------------------------------------------------
+# Berkas besar >100 MB dibatasi GitHub. Yang di bawah ini hasil olahan tim
+# dan dibagikan lewat Drive, bukan lewat Git.
+dataset_apikah/dataset_utama_apikah.csv
+dataset_apikah/data train_val_test/train_preprocessed.csv
+dataset_apikah/data training_iklim/

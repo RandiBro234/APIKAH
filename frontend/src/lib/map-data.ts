@@ -1,5 +1,15 @@
 import type { FeatureCollection, MultiPolygon, Polygon } from 'geojson'
-import type { DataMeta, HotspotFeatureCollection, ProvinceProperties, RiskFeatureCollection, RiskProperties } from '../types/geojson'
+import { provinceSlug } from './slug'
+import type {
+  DataMeta,
+  HotspotFeatureCollection,
+  KabupatenFeatureCollection,
+  KabupatenRiskFile,
+  KabupatenRiskRecord,
+  ProvinceProperties,
+  RiskFeatureCollection,
+  RiskProperties,
+} from '../types/geojson'
 
 export type RiskMapFeature = FeatureCollection<Polygon | MultiPolygon, RiskProperties>['features'][number]
 export type RiskMapCollection = FeatureCollection<Polygon | MultiPolygon, RiskProperties>
@@ -38,42 +48,129 @@ async function readJson<T>(url: string): Promise<T> {
   return response.json() as Promise<T>
 }
 
-export async function loadMapData(horizon: string): Promise<{
-  risk: RiskMapCollection
-  hotspots: HotspotFeatureCollection
-  provinces: ProvinceFeatureCollection
-  meta: DataMeta
-}> {
-  const [sampleRisk, hotspots, provinces, meta] = await Promise.all([
-    readJson<SampleRiskFile>(`/data/risk_${horizon}.sample.geojson`),
-    readJson<HotspotFeatureCollection>('/data/hotspots_72h.sample.geojson'),
-    readJson<ProvinceFeatureCollection>('/data/provinsi.geojson'),
-    readJson<DataMeta>('/data/meta.sample.json'),
-  ])
-
-  const enrichedProvinces: ProvinceFeatureCollection = {
+function enrichProvinces(
+  provinces: ProvinceFeatureCollection,
+  sampleRisk: SampleRiskFile,
+  horizon: string,
+  fallbackToKabupaten: boolean,
+): ProvinceFeatureCollection {
+  return {
     ...provinces,
     features: provinces.features.map((province) => {
       const provinceRisk = sampleRisk.features.filter((cell) => cell.properties.province.toLocaleLowerCase('id') === province.properties.province.toLocaleLowerCase('id'))
-      const maximumLevel = provinceRisk.reduce((level, cell) => Math.max(level, cell.properties.level), 0)
+      const horizonLevel = (province.properties as Record<string, unknown>)[`level_${horizon}`] as 1 | 2 | 3 | 4 | undefined
+      const aggregatedLevel = horizonLevel ?? (fallbackToKabupaten ? province.properties.level : undefined)
       return {
         ...province,
         properties: {
           ...province.properties,
-          has_data: provinceRisk.length > 0,
-          level: maximumLevel > 0 ? maximumLevel as 1 | 2 | 3 | 4 : undefined,
-          score: provinceRisk.reduce((score, cell) => Math.max(score, cell.properties.score), 0),
+          has_data: aggregatedLevel !== undefined || (fallbackToKabupaten && province.properties.has_data === true),
+          level: aggregatedLevel,
+          score: province.properties.score ?? provinceRisk.reduce((score, cell) => Math.max(score, cell.properties.score), 0),
           high_count: provinceRisk.filter((cell) => cell.properties.level === 3).length,
           very_high_count: provinceRisk.filter((cell) => cell.properties.level === 4).length,
           cell_count: provinceRisk.length,
           island: provinceRisk[0]?.properties.island,
           risk_area_ha: Math.round(provinceRisk.reduce((total, cell) => total + featureAreaHectares(cell), 0)),
+          hotspot_72h: province.properties.hotspot_72h ?? 0,
+          kabupaten_terdampak: province.properties.kabupaten_terdampak ?? 0,
+        },
+      }
+    }),
+  }
+}
+
+export async function loadMapBaseData(horizon: string): Promise<{
+  risk: RiskMapCollection
+  hotspots: HotspotFeatureCollection
+  provinces: ProvinceFeatureCollection
+  kabupatenIndex: KabupatenRiskRecord[]
+  meta: DataMeta
+}> {
+  const [sampleRisk, hotspots, provinces, meta, kabupatenRisk] = await Promise.all([
+    readJson<SampleRiskFile>(`/data/risk_${horizon}.sample.geojson`),
+    readJson<HotspotFeatureCollection>('/data/hotspots_72h.sample.geojson'),
+    readJson<ProvinceFeatureCollection>('/data/provinsi.geojson'),
+    readJson<DataMeta>('/data/meta.sample.json'),
+    readJson<KabupatenRiskFile>('/data/kabupaten_risk.json'),
+  ])
+
+  return {
+    risk: sampleRisk as RiskMapCollection,
+    hotspots,
+    provinces: enrichProvinces(provinces, sampleRisk, horizon, false),
+    kabupatenIndex: kabupatenRisk.kabupaten,
+    meta,
+  }
+}
+
+export async function loadKabupatenGeojson(provinceName: string): Promise<KabupatenFeatureCollection> {
+  return readJson<KabupatenFeatureCollection>(`/data/kabupaten/${provinceSlug(provinceName)}.geojson`)
+}
+
+export async function loadMapData(horizon: string): Promise<{
+  risk: RiskMapCollection
+  hotspots: HotspotFeatureCollection
+  provinces: ProvinceFeatureCollection
+  kabupaten: KabupatenFeatureCollection
+  kabupatenMeta: { isMock: boolean; periode: string; horizon: string }
+  meta: DataMeta
+}> {
+  const [sampleRisk, hotspots, provinces, meta, kabupatenGeom, kabupatenRisk] = await Promise.all([
+    readJson<SampleRiskFile>(`/data/risk_${horizon}.sample.geojson`),
+    readJson<HotspotFeatureCollection>('/data/hotspots_72h.sample.geojson'),
+    readJson<ProvinceFeatureCollection>('/data/provinsi.geojson'),
+    readJson<DataMeta>('/data/meta.sample.json'),
+    readJson<KabupatenFeatureCollection>('/data/kabupaten.geojson'),
+    readJson<KabupatenRiskFile>('/data/kabupaten_risk.json'),
+  ])
+
+  const enrichedProvinces = enrichProvinces(provinces, sampleRisk, horizon, true)
+
+  // Gabungkan geometri ADM2 dengan angka risiko kabupaten. Angka risiko boleh
+  // berupa data contoh (is_mock=true); UI wajib menandainya. Kode di berkas
+  // risiko adalah ID sintetis, jadi join memakai nama kabupaten + provinsi.
+  const riskByKey = new Map<string, KabupatenRiskRecord>()
+  for (const row of kabupatenRisk.kabupaten) riskByKey.set(`${row.kabupaten}|${row.provinsi}`, row)
+
+  const enrichedKabupaten: KabupatenFeatureCollection = {
+    ...kabupatenGeom,
+    features: kabupatenGeom.features.map((feature) => {
+      const record = riskByKey.get(`${feature.properties.kabupaten}|${feature.properties.provinsi}`)
+      if (!record) {
+        return {
+          ...feature,
+          properties: { ...feature.properties, has_data: false, unmatched: true },
+        }
+      }
+      return {
+        ...feature,
+        properties: {
+          ...feature.properties,
+          has_data: record.has_data,
+          level: record.level,
+          score: record.score,
+          n_sel: record.n_sel,
+          n_sel_penuh: record.n_sel_penuh,
+          cakupan_pct: record.cakupan_pct,
+          luas_kabupaten_ha: record.luas_kabupaten_ha,
+          luas_terdampak_ha_min: record.luas_terdampak_ha_min,
+          luas_terdampak_ha_max: record.luas_terdampak_ha_max,
+          hotspot_72h: record.hotspot_72h,
+          unmatched: record.unmatched,
         },
       }
     }),
   }
 
-  return { risk: sampleRisk as RiskMapCollection, hotspots, provinces: enrichedProvinces, meta }
+  return {
+    risk: sampleRisk as RiskMapCollection,
+    hotspots,
+    provinces: enrichedProvinces,
+    kabupaten: enrichedKabupaten,
+    kabupatenMeta: { isMock: kabupatenRisk.is_mock, periode: kabupatenRisk.periode, horizon: kabupatenRisk.horizon },
+    meta,
+  }
 }
 
 export function aggregateRisks(features: RiskMapFeature[]): RiskMapCollection {
