@@ -127,3 +127,16 @@ frontend/graphify-out/
 dataset_apikah/dataset_utama_apikah.csv
 dataset_apikah/data train_val_test/train_preprocessed.csv
 dataset_apikah/data training_iklim/
+# Aturan remote/main yang tetap relevan; aturan proteksi data lokal di atas tetap berlaku.
+/AGENTS.md
+/CLAUDE.md
+/DESIGN.md
+/docs/landing-page-uiux-todo.md
+/data/dataset/
+/data/geo/geoBoundaries-IDN-ADM2.geojson
+/modeling/artifacts/
+/docs/backend/RENCANA_BACKEND.md
+dataset_apikah/variabel_iklim/*.parquet
+dataset_apikah/training_iklim/
+*.md
+!MAKALAH_PANGANMAP.md
