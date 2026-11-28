@@ -34,7 +34,7 @@ from __future__ import annotations
 
 import argparse
 import sys
-from datetime import date
+from datetime import date, timedelta
 
 import numpy as np
 import pandas as pd
@@ -204,18 +204,28 @@ def build(df: pd.DataFrame, climate: pd.DataFrame, lag: int = LAG,
     return df.drop(columns=["y", "m"])
 
 
-def process(start: date, end: date) -> int:
-    df = load_weather(start, end)
+def process(start: date, end: date, with_spi: bool = True) -> int:
+    # Muat riwayat sebelum bulan keluaran agar rolling 30/90 hari penuh.
+    lookback = max(SPI_WINDOWS) if with_spi else max(RAIN_WINDOWS)
+    mulai_muat = date(start.year, start.month, 1) - timedelta(days=lookback * 2)
+    df = load_weather(mulai_muat, end)
     if df.empty:
         log.error("tidak ada data era5_daily pada rentang ini; jalankan postprocess_era5.py dulu")
         return 0
-    log.info("memuat %d baris cuaca (%s s/d %s)", len(df), df["date"].min().date(), df["date"].max().date())
+    log.info("memuat %d baris cuaca (%s s/d %s, termasuk %d hari riwayat)",
+             len(df), df["date"].min().date(), df["date"].max().date(), lookback * 2)
 
     climate = load_climate()
     if climate.empty:
         log.warning("tanpa indeks iklim: kolom nino34/dmi akan absen")
 
-    out = build(df, climate)
+    out = build(df, climate, with_spi=with_spi)
+    out = out[out["date"] >= pd.Timestamp(start)].reset_index(drop=True)
+    kosong = [c for c in out.columns
+              if out[c].isna().all() and c not in ("date", "lat_c", "lon_c")]
+    if kosong:
+        log.info("buang kolom kosong: %s", ", ".join(kosong))
+        out = out.drop(columns=kosong)
     dest_dir = config.COPERNICUS_PROCESSED / "features_daily"
     dest_dir.mkdir(parents=True, exist_ok=True)
     n_tulis = 0
@@ -244,7 +254,7 @@ def main(argv=None) -> int:
     ap.add_argument("--no-spi", action="store_true", help="lewati SPI (lebih cepat)")
     args = ap.parse_args(argv)
     setup_logging("features")
-    n = process(args.start, args.end)
+    n = process(args.start, args.end, with_spi=not args.no_spi)
     return 0 if n else 1
 
 
