@@ -140,3 +140,21 @@ dataset_apikah/variabel_iklim/*.parquet
 dataset_apikah/training_iklim/
 *.md
 !MAKALAH_PANGANMAP.md
+
+# ----------------------------------------------------------------------------
+# 9. Eksperimen modeling ordinal
+# ----------------------------------------------------------------------------
+# README tetap dilacak; aturan *.md di atas mengabaikannya.
+!modeling/ordinal/README.md
+modeling/ordinal/results/
+modeling/ordinal/artifacts/
+
+# ----------------------------------------------------------------------------
+# 10. Dataset turunan dan laporan audit
+# ----------------------------------------------------------------------------
+# Dataset kelas ordinal dibagikan lewat arsip, bukan Git.
+/data/features_processed/modeling_multihorizon_classes/
+# Ringkasan audit grid dilacak; tabel CSV detail dibuat ulang oleh
+# tools/audit_grid_coverage.py.
+reports/*.csv
+!reports/audit_cakupan_grid.md

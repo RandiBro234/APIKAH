@@ -1,0 +1,20 @@
+# Dependensi machine learning untuk eksperimen ordinal (fase 1).
+#
+# Dipisahkan dari hotspot_crawler/requirements.txt supaya crawler tidak
+# membawa dependensi training.
+#
+# Catatan penting:
+# - Pakai `xgboost-cpu`, BUKAN `xgboost`. Wheel `xgboost` biasa menarik
+#   nvidia-nccl-cu13 di Linux (ratusan MB) yang tidak diperlukan untuk CPU.
+# - scikit-learn, pandas, numpy, pyarrow sudah tersedia di lingkungan proyek.
+#
+# Ukuran wheel (cek PyPI 2026-11-28):
+#   lightgbm 4.7.0      : 1,3 MB (win_amd64) / 3,3 MB (manylinux)
+#   xgboost-cpu 3.4.1   : 2,1 MB (win_amd64) / 5,5 MB (manylinux)
+#
+# Opsional, belum dipakai (aktifkan hanya bila memang dibutuhkan):
+#   catboost==1.2.10    # ~96 MB; butuh graphviz, matplotlib, plotly
+#   optuna==5.1.0       # tuning otomatis; dependensi alembic, sqlalchemy
+
+lightgbm==4.7.0
+xgboost-cpu==3.4.1
