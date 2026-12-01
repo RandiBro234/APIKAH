@@ -1,6 +1,6 @@
 # Rencana Deploy APIKAH
 
-> Status: rencana eksekusi. Belum ada layanan produksi yang dibuat.
+> Status: Supabase sudah dibuat dan migrasi baseline selesai; API Vercel belum dibuat.
 > Branch kerja: `feat/backend-deploy`
 > Tanggal: 1 Desember 2026
 > Cakupan: API, database, data lake, batch inference, frontend, observability, dan rollback.
@@ -12,7 +12,7 @@ Deploy APIKAH dengan data dan model asli, tanpa data contoh, memakai infrastrukt
 | Komponen | Layanan | Peran |
 |---|---|---|
 | Frontend | Vercel | Menampilkan peta, tabel, dan detail risiko |
-| API | Render Free, Docker, region Singapore | Membaca Postgres, menyajikan JSON/GeoJSON |
+| API | Vercel Functions, region Singapore (`sin1`) | Membaca Postgres, menyajikan JSON/GeoJSON |
 | Database | Supabase Postgres Free | Data panas: run terbaru, prediksi terbaru, hotspot 72 jam, agregat wilayah, metrik |
 | Data lake | Cloudflare R2 Free | Arsip prediksi, fitur, metrik, dan artefak model |
 | Batch inference | GitHub Actions cron | Mengambil data harian, membangun fitur, menjalankan model, menulis hasil |
@@ -43,17 +43,17 @@ Prinsip:
         |
         +----> R2: predictions/YYYY-MM-DD/, metrics/, manifests/
 
-[Render FastAPI] --read--> Supabase
+[Vercel FastAPI] --read--> Supabase
         |
         v
-[Vercel React + MapLibre] --HTTPS--> Render API
+[Vercel React + MapLibre] --HTTPS--> Vercel API
 ```
 
 URL produksi yang direncanakan:
 
 | Layanan | URL |
 |---|---|
-| API | `https://apikah-api.onrender.com` |
+| API | `https://apikah-api.vercel.app` |
 | Frontend | `https://apikah.vercel.app` |
 | Supabase | `https://<project-ref>.supabase.co` |
 | R2 | `https://<account-id>.r2.cloudflarestorage.com` |
@@ -71,7 +71,8 @@ Nama domain final masih placeholder dan tidak menghambat deploy awal.
 - Pipeline harian masih dry-run di `backend/pipeline/run_daily.py`.
 - Workflow dry-run di `.github/workflows/daily.yml`.
 - Dockerfile API di `backend/Dockerfile`.
-- Konfigurasi Render di `backend/render.yaml`.
+- Konfigurasi Vercel di `backend/vercel.json`.
+- Konfigurasi Render lama di `backend/render.yaml` disimpan sebagai fallback.
 - 18 artefak model XGBoost di `modeling/notebook_runs/run-20261201-101134-ea9ee5/artifacts/`.
 - 6 metrik validasi di `modeling/notebook_runs/run-20261201-101134-ea9ee5/xgboost_*.json`.
 - Kontrak model 49 fitur di `modeling/xgb_contract.py`.
@@ -246,10 +247,9 @@ Angka ini bukan janji performa produksi; ini baseline dari artefak yang ada.
 ## 5. Prasyarat akun dan akses
 
 - [ ] Akun GitHub dengan akses repo dan Actions.
-- [ ] Akun Render.
+- [ ] Akun Vercel.
 - [ ] Akun Supabase.
 - [ ] Akun Cloudflare dengan R2 aktif.
-- [ ] Akun Vercel.
 - [ ] `FIRMS_MAP_KEY` aktif.
 - [ ] Akses ke artefak model dan kontrak 49 fitur.
 - [ ] Satu set prediksi asli untuk seed awal, atau panel fitur untuk menjalankan inference.
@@ -265,7 +265,7 @@ Angka ini bukan janji performa produksi; ini baseline dari artefak yang ada.
 4. Aktifkan SSL.
 5. Catat connection string.
 
-Gunakan pooler untuk Render dan GitHub Actions:
+Gunakan pooler untuk Vercel dan GitHub Actions:
 
 ```text
 postgresql+psycopg://postgres.<project-ref>:<password>@aws-0-ap-southeast-1.pooler.supabase.com:6543/postgres?sslmode=require
@@ -275,7 +275,7 @@ Catatan:
 
 - Port `6543` adalah transaction mode. Gunakan untuk API dan batch.
 - Untuk migrasi Alembic, gunakan session mode port `5432` atau direct connection agar DDL tidak terpotong.
-- Direct connection Supabase dapat memakai IPv6. Jika Render tidak mendukung IPv6, wajib memakai pooler IPv4.
+- Direct connection Supabase dapat memakai IPv6. Vercel Functions memakai pooler IPv4.
 - Transaction mode tidak mendukung prepared statement persisten. Engine SQLAlchemy harus memakai:
 
 ```python
@@ -607,45 +607,34 @@ Pertahankan jadwal ini. Tambahkan `workflow_dispatch` untuk uji manual dan `conc
 | `DATA_VERSION` | Ya | Tanggal data |
 | `ALERT_WEBHOOK_URL` | Tidak | Discord/Slack |
 
-## 9. Deploy API ke Render
+## 9. Deploy API ke Vercel
 
-### 9.1 `render.yaml`
+### 9.1 Konfigurasi Vercel
 
-Status: sudah diperbaiki.
+Status: sudah disiapkan di `backend/vercel.json` dan `backend/.python-version`.
 
-```yaml
-services:
-  - type: web
-    name: apikah-api
-    runtime: docker
-    plan: free
-    region: singapore
-    dockerContext: ./backend
-    dockerfilePath: ./backend/Dockerfile
-    healthCheckPath: /health
-    autoDeploy: true
-    envVars:
-      - key: DATABASE_URL
-        sync: false
-      - key: CORS_ORIGINS
-        sync: false
-      - key: STALE_AFTER_HOURS
-        value: "30"
+```json
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "regions": ["sin1"]
+}
 ```
 
 Catatan:
 
-- Verifikasi `dockerContext` dan `dockerfilePath` di dashboard Render.
-- `SUPABASE_URL` dan `SUPABASE_SERVICE_KEY` tidak dipakai API saat ini dan sudah dihapus dari Blueprint.
-- `R2_PUBLIC_BASE_URL` tidak dipakai API dan sudah dihapus dari Blueprint.
+- Buat project Vercel terpisah untuk API.
+- Root Directory: `backend`.
+- Vercel mendeteksi `app/main.py` sebagai entrypoint FastAPI.
+- Region function: `sin1` (Singapore), bukan default `iad1`.
+- Docker tidak dipakai. `backend/Dockerfile` dan `backend/render.yaml` disimpan sebagai fallback.
 
 ### 9.2 Koneksi database
 
 Status: sudah diperbaiki di `backend/app/core/db.py`.
 
-- `pool_pre_ping=True`.
-- `pool_size=5`, `max_overflow=5`, `pool_recycle=300`, `pool_timeout=30`.
 - `connect_args={"prepare_threshold": None}` untuk pooler transaction mode.
+- Di Vercel (`VERCEL=1`), engine memakai `NullPool` agar koneksi tidak menumpuk.
+- Di lokal/CI, engine tetap memakai pool kecil.
 
 ### 9.3 Perbaikan API
 
@@ -699,33 +688,34 @@ atau tambahkan origin preview secara eksplisit.
 
 ### 9.5 Langkah deploy
 
-1. Pastikan branch `main` berisi perubahan deploy.
-2. Di Render, buat Blueprint dari repo.
-3. Set secrets.
-4. Deploy.
-5. Cek log build.
-6. Cek `/health`.
-7. Cek `/v1/meta`.
-8. Cek `/v1/risk/h1`.
-9. Cek CORS dari domain frontend.
+1. Push branch `feat/backend-deploy`.
+2. Di Vercel, import repo sebagai project baru.
+3. Set Root Directory ke `backend`.
+4. Set environment `DATABASE_URL`, `CORS_ORIGINS`, dan `STALE_AFTER_HOURS`.
+5. Deploy.
+6. Cek log build.
+7. Cek `/health`.
+8. Cek `/v1/meta`.
+9. Cek `/v1/risk/h1`.
+10. Cek CORS dari domain frontend.
 
 Smoke test:
 
 ```bash
-curl -sS https://apikah-api.onrender.com/health
-curl -sS https://apikah-api.onrender.com/v1/meta
-curl -sS -o /dev/null -w "%{http_code}\n" https://apikah-api.onrender.com/v1/risk/h1
-curl -sS -o /dev/null -w "%{http_code}\n" https://apikah-api.onrender.com/v1/risk/h7
+curl -sS https://apikah-api.vercel.app/health
+curl -sS https://apikah-api.vercel.app/v1/meta
+curl -sS -o /dev/null -w "%{http_code}\n" https://apikah-api.vercel.app/v1/risk/h1
+curl -sS -o /dev/null -w "%{http_code}\n" https://apikah-api.vercel.app/v1/risk/h7
 ```
 
-### 9.6 Batasan Render Free
+### 9.6 Batasan Vercel
 
-- 512 MB RAM.
-- Spin-down setelah 15 menit tanpa trafik.
-- Cold start bisa 30-60 detik.
-- Frontend harus memakai timeout dan retry.
-- Jangan menjalankan inference di Render.
-- Uptime monitor opsional; jangan mengandalkan ping terus-menerus untuk menghindari pemakaian jam.
+- Function region tunggal: `sin1`.
+- Response body maksimum 4.5 MB; risiko GeoJSON harus diuji dengan data asli.
+- Python bundle maksimum 500 MB.
+- Hobby bersifat non-komersial.
+- Cold start lebih singkat daripada Render Free.
+- Jangan menjalankan inference atau migrasi Alembic dari Vercel.
 
 ## 10. Deploy frontend ke Vercel
 
@@ -734,7 +724,7 @@ Platform final: Vercel. Netlify dan Cloudflare Pages tidak dipakai pada rencana 
 ### 10.1 Environment
 
 ```text
-VITE_API_BASE_URL=https://apikah-api.onrender.com
+VITE_API_BASE_URL=https://apikah-api.vercel.app
 VITE_DATA_MODE=api
 ```
 
@@ -776,7 +766,7 @@ Untuk menghindari CORS, Vercel dapat memakai rewrite:
 ```json
 {
   "rewrites": [
-    { "source": "/api/:path*", "destination": "https://apikah-api.onrender.com/:path*" }
+    { "source": "/api/:path*", "destination": "https://apikah-api.vercel.app/:path*" }
   ]
 }
 ```
@@ -800,7 +790,7 @@ Minimum:
 
 | Kebutuhan | Alat |
 |---|---|
-| Log API | Render logs |
+| Log API | Vercel logs |
 | Log pipeline | GitHub Actions logs + ringkasan job |
 | Kesehatan API | Uptime monitor `/health` |
 | Kesegaran data | `/v1/meta` + `stale_after_hours` |
@@ -837,11 +827,10 @@ Sinyal yang harus dipantau:
 
 | Layanan | Kuota gratis | Perkiraan pemakaian |
 |---|---|---|
-| Render | 512 MB, 750 jam/bulan | 1 service, cold start |
+| Vercel Functions | Hobby, 2 GB memory | Trafik rendah, response < 4.5 MB |
 | Supabase | 500 MB DB | < 50 MB untuk data panas |
 | R2 | 10 GB, egress gratis | < 2 GB untuk 90 hari |
 | GitHub Actions | 2.000 menit/bulan (private) | 1 run/hari, < 30 menit |
-| Vercel | Hobby | Trafik rendah |
 
 Jangan menyimpan data mentah 16,9 GB atau fitur historis penuh di Supabase/R2 produksi tanpa perhitungan ulang.
 
@@ -854,7 +843,7 @@ Yang bisa dikerjakan sekarang:
 1. Buat Supabase dan jalankan migrasi.
 2. Seed `regions` dan `cell_registry`.
 3. Siapkan R2 dan unggah 18 artefak model + manifest.
-4. Perbaiki `render.yaml`, CORS, dan koneksi pooler.
+4. Perbaiki `vercel.json`, CORS, dan koneksi pooler.
 5. Deploy API dalam status siap, tetapi endpoint prediksi mengembalikan `404` sampai ada run sukses.
 6. Deploy frontend dengan adapter API dan empty state yang jelas.
 7. Pastikan frontend tidak menampilkan data contoh sebagai fakta.
@@ -973,7 +962,7 @@ Checklist ini adalah target produksi berisi data asli. Selama prediksi asli belu
 
 ### API
 
-- Render: redeploy commit sebelumnya.
+- Vercel: promote deployment sebelumnya atau redeploy commit sebelumnya.
 - Jika error karena migrasi, jalankan `alembic downgrade -1` setelah backup.
 - Jangan hapus tabel saat rollback darurat.
 
@@ -1008,7 +997,8 @@ where run_id = '<run_id>';
 | Panel fitur tidak ada | Inference tidak bisa jalan | Minta ekspor prediksi asli; deploy API lebih dulu |
 | Manifest model tidak ada | Salah urutan fitur | Buat manifest + hash + golden test |
 | Pooler Supabase salah mode | Koneksi putus/prepared statement error | `prepare_threshold=None`, migrasi via session mode |
-| Render cold start | Frontend timeout | Timeout 15-20 detik, retry, loading state |
+| Vercel response > 4.5 MB | Risk GeoJSON gagal | Uji payload asli; pagination/streaming jika perlu |
+| Vercel cold start | Frontend timeout | Timeout 15-20 detik, retry, loading state |
 | Cron gagal | Data basi | Alert, run manual, API tetap sajikan run terakhir |
 | Data source terlambat | Fitur tidak lengkap | Tandai kualitas data; jangan dummy |
 | Kuota free tier | Layanan berhenti | Monitor kuota; data panas saja |
@@ -1040,7 +1030,8 @@ where run_id = '<run_id>';
 - `backend/contracts/feature_contract.json`
 - `backend/contracts/api_contract.md`
 - `backend/Dockerfile`
-- `backend/render.yaml`
+- `backend/vercel.json`
+- `backend/render.yaml` (fallback)
 - `backend/requirements.txt`
 - `.github/workflows/daily.yml`
 - `frontend/src/App.tsx`

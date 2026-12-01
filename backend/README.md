@@ -24,7 +24,9 @@ backend/
   pipeline/run_daily.py     # skeleton pipeline harian (dry-run)
   tests/test_contract.py    # tes kontrak (stdlib)
   Dockerfile
-  render.yaml
+  render.yaml               # fallback deploy Docker
+  vercel.json               # region Vercel Functions
+  .python-version           # pin Python Vercel
   requirements.txt
 ```
 
@@ -82,7 +84,21 @@ python backend/pipeline/run_daily.py --dry-run
 
 ## Deploy
 
-- API: Render free web service Docker, `render.yaml`.
+- API utama: Vercel Functions, Root Directory `backend`, `vercel.json`.
+- API fallback: Render Docker, `render.yaml`.
 - Pipeline harian: `.github/workflows/daily.yml` (saat ini dry-run).
 - Database: Supabase Postgres; jalankan `alembic upgrade head`.
 - Arsip: Cloudflare R2.
+
+### Vercel
+
+1. Import repo sebagai project Vercel baru.
+2. Set Root Directory ke `backend`.
+3. Set environment:
+   - `DATABASE_URL` memakai transaction pooler Supabase port `6543`.
+   - `CORS_ORIGINS` berisi origin frontend.
+   - `STALE_AFTER_HOURS=30`.
+4. Deploy. Vercel mendeteksi `app/main.py` sebagai FastAPI.
+5. Verifikasi `/health`, `/v1/meta`, dan `/v1/risk/h1`.
+
+Jangan menjalankan Alembic dari Vercel; migrasi tetap dijalankan lokal atau CI.

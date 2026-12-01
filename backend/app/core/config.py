@@ -1,7 +1,7 @@
 """Konfigurasi backend dari environment.
 
 Tidak ada nilai rahasia yang disimpan di repo. Semua kunci dibaca dari
-environment variable (Render, GitHub Actions, atau file .env lokal).
+environment variable (Vercel, Render, GitHub Actions, atau file .env lokal).
 """
 from __future__ import annotations
 
