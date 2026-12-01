@@ -78,6 +78,8 @@ Nama domain final masih placeholder dan tidak menghambat deploy awal.
 - Label asli 2012-01-20 sampai 2026-09-30 di `data/hotspot_indonesia/combined/`.
 - GeoJSON ADM2 dengan 519 kabupaten/kota di `data/geo/adm2_idn_simplified.geojson`.
 - Frontend React + Vite + MapLibre yang masih membaca data statis.
+- `main` sudah memiliki pemetaan horizon UI ke model di `frontend/src/lib/map-data.ts`: `d0 -> actual`, `d1 -> h1`, `d2 -> h2`, `d7 -> h7`.
+- PR #8 di `main` membuat label layer hotspot mengikuti horizon: `d0` = “Hotspot aktual”, horizon lain = “Hotspot prediksi”.
 
 ### 3.2 Yang belum ada
 
@@ -742,17 +744,23 @@ Preview deployment boleh memakai API produksi selama CORS mengizinkan pola previ
 ### 10.2 Perubahan kode
 
 - `frontend/src/lib/map-data.ts`:
-  - fetch `/v1/risk/{h1|h2|h7}`.
-  - fetch `/v1/hotspots?hours=72`.
-  - fetch `/v1/meta`.
+  - pertahankan `modelHorizon()` yang sudah ada: `d0 -> actual`, `d1 -> h1`, `d2 -> h2`, `d7 -> h7`.
+  - ganti `readJson('/data/...')` menjadi `${VITE_API_BASE_URL}/v1/...`.
+  - fetch `/v1/risk/{h1|h2|h7}`, `/v1/hotspots?hours=72`, dan `/v1/meta`.
   - gunakan `AbortController` dan timeout.
   - validasi shape GeoJSON.
-  - fallback ke file statis hanya jika API gagal, dengan banner `DATA BASI`/`DATA CONTOH`.
+  - `is_sample` harus berasal dari `/v1/meta`, bukan ditebak dari `model_version`.
+  - hapus fallback otomatis ke `.sample.geojson` di produksi. Jika fallback tetap dipakai, wajib berlabel `DATA CONTOH`/`DATA BASI`.
 - `frontend/src/lib/horizons.ts`:
-  - ubah dari `d0/d1/d2/d7` ke kontrak baru.
-  - `d0` tetap untuk hotspot aktual, bukan prediksi.
+  - pertahankan key UI `d0/d1/d2/d7` untuk sementara.
+  - adapter `map-data.ts` yang memetakan ke `h1/h2/h7`.
+  - jangan mengganti key UI sebelum frontend dan backend menyepakati kontrak baru.
 - `frontend/src/types/geojson.ts`:
-  - tambah `horizon`, `prediction_date`, `probability`, `region_code`.
+  - tambah `h1/h2/h7` pada tipe `horizon` atau normalisasi di adapter.
+  - tambah `prediction_date`, `probability`, `region_code` bila dipakai.
+- Pertahankan label layer dari PR #8:
+  - `d0` = “Hotspot aktual”.
+  - horizon lain = “Hotspot prediksi”.
 - Tampilkan selalu:
 
 ```text
@@ -947,6 +955,7 @@ Checklist ini adalah target produksi berisi data asli. Selama prediksi asli belu
 - [ ] Peta memuat data API.
 - [ ] Horizon `h1`, `h2`, `h7` berfungsi.
 - [ ] Hotspot aktual tampil terpisah dari prediksi.
+- [ ] Label layer `d0` = “Hotspot aktual”, horizon lain = “Hotspot prediksi”.
 - [ ] Detail sel menampilkan skor dan level.
 - [ ] Tabel wilayah menampilkan provinsi/kabupaten.
 - [ ] Banner data basi muncul saat perlu.
@@ -1033,6 +1042,7 @@ where run_id = '<run_id>';
 - `backend/render.yaml`
 - `backend/requirements.txt`
 - `.github/workflows/daily.yml`
+- `frontend/src/App.tsx`
 - `frontend/src/lib/map-data.ts`
 - `frontend/src/lib/horizons.ts`
 - `frontend/src/types/geojson.ts`
