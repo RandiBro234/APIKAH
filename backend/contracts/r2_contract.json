@@ -1,0 +1,144 @@
+{
+  "contract_version": "r2-api-v1",
+  "status": "draft",
+  "updated_at": "2026-12-02",
+  "bucket": {
+    "name": "apikah-data",
+    "visibility": "private",
+    "region": "automatic",
+    "note": "Hanya API yang memegang kredensial. Frontend tidak pernah mengakses bucket."
+  },
+  "access": {
+    "mode": "server-side only",
+    "sdk": "boto3 (S3 compatible)",
+    "token_permission": "Object Read only",
+    "token_scope": "apikah-data",
+    "region_name": "auto",
+    "signature_version": "s3v4",
+    "env": [
+      "R2_ENDPOINT",
+      "R2_BUCKET",
+      "R2_ACCESS_KEY_ID",
+      "R2_SECRET_ACCESS_KEY"
+    ]
+  },
+  "objects": {
+    "latest_prediction": {
+      "key": "predictions/latest.json",
+      "required": true,
+      "written_last": true,
+      "schema": {
+        "date": "YYYY-MM-DD",
+        "model_version": "string",
+        "data_version": "YYYY-MM-DD",
+        "generated_at": "ISO-8601 UTC",
+        "horizons": {
+          "h1": { "horizon_days": 1, "target_date": "YYYY-MM-DD", "file": "risk_h1.geojson" },
+          "h2": { "horizon_days": 2, "target_date": "YYYY-MM-DD", "file": "risk_h2.geojson" },
+          "h7": { "horizon_days": 7, "target_date": "YYYY-MM-DD", "file": "risk_h7.geojson" }
+        }
+      }
+    },
+    "meta": {
+      "key": "meta.json",
+      "required": true,
+      "schema": {
+        "generated_at": "ISO-8601 UTC",
+        "data_hotspot_latest_at": "ISO-8601 UTC | null",
+        "model_version": "string",
+        "data_version": "YYYY-MM-DD",
+        "stale_after_hours": "integer",
+        "is_sample": "boolean (wajib false untuk data model)",
+        "features_latest_at": "YYYY-MM-DD",
+        "horizons": ["h1", "h2", "h7"]
+      }
+    },
+    "risk": {
+      "key_template": "predictions/{date}/risk_{horizon}.geojson",
+      "horizons": ["h1", "h2", "h7"],
+      "geometry": "Polygon, 0.25 derajat, EPSG:4326, urutan [lon, lat]",
+      "properties_required": {
+        "cell_id": "integer",
+        "level": "integer 1-4",
+        "score": "number 0-1",
+        "horizon_days": "integer: 1 | 2 | 7",
+        "target_date": "YYYY-MM-DD"
+      },
+      "properties_optional": {
+        "probability": "number 0-1",
+        "drivers": "string[] maksimal 3",
+        "province": "string | null",
+        "island": "string | null",
+        "peat_pct": "number | null",
+        "prediction_date": "YYYY-MM-DD, duplikat target_date untuk kompatibilitas",
+        "horizon": "h1 | h2 | h7"
+      }
+    },
+    "hotspots": {
+      "key": "hotspots/72h.geojson",
+      "required": true,
+      "window_hours": 72,
+      "window_anchor": "observed_at terbaru di data, bukan waktu server",
+      "geometry": "Point, EPSG:4326, urutan [lon, lat]",
+      "properties_required": {
+        "time_local": "ISO-8601 dengan offset +07:00",
+        "confidence": "l | n | h | null",
+        "frp": "number | null"
+      }
+    },
+    "hotspot_meta": {
+      "key": "hotspots/72h.meta.json",
+      "required": true,
+      "schema": {
+        "window_hours": 72,
+        "window_end": "ISO-8601 UTC",
+        "count": "integer",
+        "source": "string, mis. VIIRS_NOAA20_NRT",
+        "generated_at": "ISO-8601 UTC"
+      }
+    }
+  },
+  "endpoints": {
+    "GET /health": {
+      "reads_r2": false,
+      "response": { "status": "ok", "git_sha": "string | null" }
+    },
+    "GET /v1/meta": {
+      "reads_r2": ["meta.json"],
+      "response": "isi meta.json apa adanya",
+      "headers": { "Cache-Control": "public, s-maxage=300, stale-while-revalidate=60" }
+    },
+    "GET /v1/risk/{horizon}": {
+      "reads_r2": ["predictions/latest.json", "predictions/{date}/risk_{horizon}.geojson"],
+      "horizon_allowed": ["h1", "h2", "h7"],
+      "response": "GeoJSON FeatureCollection apa adanya",
+      "headers": {
+        "Content-Type": "application/geo+json",
+        "Cache-Control": "public, s-maxage=300, stale-while-revalidate=60",
+        "ETag": "\"{date}-{horizon}\""
+      }
+    },
+    "GET /v1/hotspots": {
+      "reads_r2": ["hotspots/72h.geojson"],
+      "query": { "hours": "1-168, default 72; diabaikan bila file hanya berisi 72 jam" },
+      "response": "GeoJSON FeatureCollection apa adanya",
+      "headers": { "Cache-Control": "public, s-maxage=120, stale-while-revalidate=60" }
+    },
+    "GET /v1/cells/{cell_id}": { "status": "501", "reason": "butuh indeks per sel, di luar cakupan minimal" },
+    "GET /v1/regions": { "status": "501", "reason": "butuh agregat wilayah, di luar cakupan minimal" },
+    "GET /v1/metrics": { "status": "501", "reason": "metrik belum tersedia" },
+    "GET /v1/history": { "status": "501", "reason": "arsip belum dibuka" }
+  },
+  "errors": {
+    "missing_pointer": { "status": 503, "detail": "Belum ada prediksi" },
+    "missing_object": { "status": 404, "detail": "Data untuk horizon ini belum tersedia" },
+    "r2_unreachable": { "status": 503, "detail": "Sumber data tidak dapat diakses" },
+    "invalid_horizon": { "status": 400, "detail": "Horizon harus h1, h2, atau h7" }
+  },
+  "rules": {
+    "no_silent_sample_fallback": true,
+    "no_secrets_in_response": true,
+    "read_only": true,
+    "single_cache_ttl_seconds": 60
+  }
+}

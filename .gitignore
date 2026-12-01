@@ -141,6 +141,7 @@ dataset_apikah/training_iklim/
 *.md
 !MAKALAH_PANGANMAP.md
 !docs/backend/RENCANA_DEPLOY.md
+!docs/backend/HANDOFF_R2_API.md
 
 # ----------------------------------------------------------------------------
 # 9. Eksperimen modeling ordinal (diarsipkan di luar repo)
