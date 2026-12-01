@@ -1,8 +1,8 @@
 # Rencana Deploy APIKAH
 
-> Status: Supabase sudah dibuat dan migrasi baseline selesai; API Vercel belum dibuat.
+> Status: Supabase sudah dibuat dan migrasi baseline selesai; API Vercel sudah live dalam empty state. Prediksi asli dan frontend produksi belum ada.
 > Branch kerja: `feat/backend-deploy`
-> Tanggal: 1 Desember 2026
+> Diperbarui: 1 Desember 2026
 > Cakupan: API, database, data lake, batch inference, frontend, observability, dan rollback.
 
 ## 1. Tujuan
@@ -49,16 +49,16 @@ Prinsip:
 [Vercel React + MapLibre] --HTTPS--> Vercel API
 ```
 
-URL produksi yang direncanakan:
+URL saat ini:
 
-| Layanan | URL |
-|---|---|
-| API | `https://apikah-api.vercel.app` |
-| Frontend | `https://apikah.vercel.app` |
-| Supabase | `https://<project-ref>.supabase.co` |
-| R2 | `https://<account-id>.r2.cloudflarestorage.com` |
+| Layanan | URL | Status |
+|---|---|---|
+| API | `https://apikah-api.vercel.app` | Live, empty state |
+| Frontend | belum ada | Belum dibuat |
+| Supabase | `https://mrqiploybcukmdzwjqko.supabase.co` | Aktif |
+| R2 | `https://<account-id>.r2.cloudflarestorage.com` | Belum dibuat |
 
-Nama domain final masih placeholder dan tidak menghambat deploy awal.
+Domain API sudah aktif. Domain frontend belum ada; `CORS_ORIGINS` produksi saat ini masih memakai placeholder dan harus diganti setelah frontend dibuat.
 
 ## 3. Kondisi repo saat ini
 
@@ -71,7 +71,11 @@ Nama domain final masih placeholder dan tidak menghambat deploy awal.
 - Pipeline harian masih dry-run di `backend/pipeline/run_daily.py`.
 - Workflow dry-run di `.github/workflows/daily.yml`.
 - Dockerfile API di `backend/Dockerfile`.
-- Konfigurasi Vercel di `backend/vercel.json`.
+- Konfigurasi Vercel di `backend/vercel.json` dan `backend/.python-version`.
+- Project Vercel `haindzs-projects/apikah-api` sudah dibuat dan dideploy lewat CLI.
+- API live di `https://apikah-api.vercel.app`; `/health` 200 dan endpoint data mengembalikan `404 Belum ada run prediksi`.
+- Environment Vercel production sudah diisi: `DATABASE_URL`, `CORS_ORIGINS` (placeholder), dan `STALE_AFTER_HOURS=30`.
+- Migrasi Alembic baseline `0001_initial` sudah diterapkan ke Supabase.
 - Konfigurasi Render lama di `backend/render.yaml` disimpan sebagai fallback.
 - 18 artefak model XGBoost di `modeling/notebook_runs/run-20261201-101134-ea9ee5/artifacts/`.
 - 6 metrik validasi di `modeling/notebook_runs/run-20261201-101134-ea9ee5/xgboost_*.json`.
@@ -88,13 +92,15 @@ Nama domain final masih placeholder dan tidak menghambat deploy awal.
 - Data mentah crawler di `data/features_raw/`.
 - Kode inference produksi untuk 18 artefak `.ubj`.
 - Manifest model dan `preprocess.json`.
-- Alembic dan migrasi operasional.
+- Migrasi operasional `0002_operational_fields`, `0003_regions`, dan `0004_cell_features_latest`.
 - Seed wilayah dan sel.
 - Output prediksi asli yang siap dimuat ke Supabase.
 - R2 bucket, token, dan upload artefak.
 - Workflow harian yang benar-benar mengambil data dan menulis hasil.
 - Adapter frontend dari data statis ke API.
-- CORS produksi, domain, monitoring, dan alert.
+- Domain frontend produksi dan CORS final.
+- GitHub auto-deploy Vercel; saat ini project tidak terhubung ke repo karena repo bukan milik akun Vercel.
+- Monitoring dan alert.
 
 ### 3.3 Status kesiapan deploy
 
@@ -102,12 +108,13 @@ Nama domain final masih placeholder dan tidak menghambat deploy awal.
 |---|---|---|
 | Artefak model | Siap | 18 `.ubj` dan 6 metrik validasi sudah ada |
 | Kontrak 49 fitur | Siap di `modeling/xgb_contract.py` | Perlu disalin/diselaraskan ke backend |
+| API Vercel | Live, empty state | `/health` 200; endpoint data `404` sampai ada run sukses |
 | Prediksi asli | Belum ada | API belum bisa menyajikan data operasional |
 | Panel fitur inference | Belum ada | Model belum bisa dijalankan untuk tanggal baru |
 | Data mentah | Belum ada | Panel tidak bisa dibangun ulang dari repo |
 | Manifest/preprocess | Belum ada | Inference belum bisa direproduksi |
-| Skema database | Sebagian | Kolom kabupaten, window, `is_sample`, `probability` belum ada |
-| Frontend | Statis | Belum memanggil API |
+| Skema database | Baseline diterapkan | Migrasi kolom operasional, wilayah, dan fitur sel belum ada |
+| Frontend | Statis | Belum memanggil API dan belum punya domain produksi |
 
 ### 3.4 Blocker paling besar
 
@@ -118,7 +125,7 @@ Nama domain final masih placeholder dan tidak menghambat deploy awal.
 5. Skema database belum lengkap.
 6. Frontend belum memanggil API.
 
-Konsekuensi: deploy saat ini hanya bisa menyiapkan **infrastruktur dan API kosong**, bukan produksi berisi data asli. Jangan mengisi database dengan dummy dan jangan menandai layanan sebagai produksi sampai ada prediksi asli atau panel fitur.
+Konsekuensi: API sudah live sebagai **infrastruktur dan API kosong**, bukan produksi berisi data asli. Jangan mengisi database dengan dummy dan jangan menandai layanan sebagai produksi sampai ada prediksi asli atau panel fitur.
 
 ## 4. Model yang akan dipakai
 
@@ -246,50 +253,58 @@ Angka ini bukan janji performa produksi; ini baseline dari artefak yang ada.
 
 ## 5. Prasyarat akun dan akses
 
-- [ ] Akun GitHub dengan akses repo dan Actions.
-- [ ] Akun Vercel.
-- [ ] Akun Supabase.
+- [x] Akun GitHub dengan akses repo dan Actions.
+- [x] Akun Vercel.
+- [x] Akun Supabase.
 - [ ] Akun Cloudflare dengan R2 aktif.
 - [ ] `FIRMS_MAP_KEY` aktif.
 - [ ] Akses ke artefak model dan kontrak 49 fitur.
 - [ ] Satu set prediksi asli untuk seed awal, atau panel fitur untuk menjalankan inference.
-- [ ] Password database kuat dan disimpan di password manager.
+- [ ] Password database kuat dan disimpan di password manager. Rotasi jika password lama pernah terekspos.
 
 ## 6. Supabase Postgres
 
-### 6.1 Pembuatan project
+### 6.1 Project aktif
 
-1. Buat project `apikah-prod`.
-2. Pilih region terdekat: Singapore.
-3. Simpan password database.
-4. Aktifkan SSL.
-5. Catat connection string.
+Status: project Supabase sudah dibuat, region Singapore, dan migrasi baseline sudah diterapkan.
+
+- Project ref: `mrqiploybcukmdzwjqko`.
+- URL: `https://mrqiploybcukmdzwjqko.supabase.co`.
+- `DATABASE_URL` production sudah diisi di Vercel. Nilainya sensitif dan tidak bisa dibaca ulang dari dashboard/CLI.
+- Jika perlu mengubah nilai, hapus lalu tambah ulang environment variable tersebut.
 
 Gunakan pooler untuk Vercel dan GitHub Actions:
 
 ```text
-postgresql+psycopg://postgres.<project-ref>:<password>@aws-0-ap-southeast-1.pooler.supabase.com:6543/postgres?sslmode=require
+postgresql+psycopg://postgres.mrqiploybcukmdzwjqko:<password>@aws-1-ap-southeast-1.pooler.supabase.com:6543/postgres?sslmode=require
 ```
 
 Catatan:
 
+- Host pooler harus `aws-1-ap-southeast-1.pooler.supabase.com`. Host `aws-0` pernah menghasilkan `tenant/user ... not found` dan HTTP 500.
 - Port `6543` adalah transaction mode. Gunakan untuk API dan batch.
 - Untuk migrasi Alembic, gunakan session mode port `5432` atau direct connection agar DDL tidak terpotong.
 - Direct connection Supabase dapat memakai IPv6. Vercel Functions memakai pooler IPv4.
 - Transaction mode tidak mendukung prepared statement persisten. Engine SQLAlchemy harus memakai:
 
 ```python
-create_engine(
-    settings.database_url,
-    pool_pre_ping=True,
-    pool_size=5,
-    max_overflow=5,
-    pool_recycle=300,
-    connect_args={"prepare_threshold": None},
-)
+from sqlalchemy.pool import NullPool
+
+engine_kwargs = {
+    "pool_pre_ping": True,
+    "connect_args": {"prepare_threshold": None},
+}
+if os.getenv("VERCEL"):
+    engine_kwargs["poolclass"] = NullPool
+else:
+    engine_kwargs.update(pool_size=5, max_overflow=5, pool_recycle=300)
+
+create_engine(settings.database_url, **engine_kwargs)
 ```
 
 ### 6.2 Migrasi dengan Alembic
+
+Status: `0001_initial` sudah diterapkan ke Supabase. Tabel yang ada: `alembic_version`, `cell_registry`, `hotspots_recent`, `metrics_daily`, `model_runs`, `predictions_latest`, dan `region_daily`.
 
 Scaffold yang sudah tersedia:
 
@@ -329,6 +344,8 @@ alembic -c backend/alembic.ini upgrade head
 ```
 
 ### 6.3 Seed data
+
+Status: belum dijalankan. Tabel masih kosong; jangan mengisi dengan data dummy. Seed `cell_registry` menunggu daftar 3.583 sel yang disepakati.
 
 Urutan seed:
 
@@ -611,7 +628,15 @@ Pertahankan jadwal ini. Tambahkan `workflow_dispatch` untuk uji manual dan `conc
 
 ### 9.1 Konfigurasi Vercel
 
-Status: sudah disiapkan di `backend/vercel.json` dan `backend/.python-version`.
+Status: project sudah dibuat dan dideploy lewat Vercel CLI.
+
+- Project: `haindzs-projects/apikah-api`.
+- URL produksi: `https://apikah-api.vercel.app`.
+- Project ID: `prj_DccaiK45Sl0up90IAn9vsZ2hznyc`.
+- Deploy dilakukan dari direktori `backend`, jadi Root Directory Vercel tidak diset.
+- GitHub auto-deploy belum aktif. Project tidak terhubung ke repo karena repo `RandiBro234/APIKAH` bukan milik akun Vercel ini. Deploy berikutnya manual lewat CLI.
+- Jika nanti repo di-fork atau dipindahkan ke akun sendiri, hubungkan ulang lewat `vercel git connect`.
+- Konfigurasi region ada di `backend/vercel.json` dan versi Python di `backend/.python-version`.
 
 ```json
 {
@@ -622,19 +647,20 @@ Status: sudah disiapkan di `backend/vercel.json` dan `backend/.python-version`.
 
 Catatan:
 
-- Buat project Vercel terpisah untuk API.
-- Root Directory: `backend`.
 - Vercel mendeteksi `app/main.py` sebagai entrypoint FastAPI.
 - Region function: `sin1` (Singapore), bukan default `iad1`.
 - Docker tidak dipakai. `backend/Dockerfile` dan `backend/render.yaml` disimpan sebagai fallback.
 
 ### 9.2 Koneksi database
 
-Status: sudah diperbaiki di `backend/app/core/db.py`.
+Status: sudah diperbaiki di `backend/app/core/db.py` dan sudah terhubung ke Supabase dari Vercel.
 
 - `connect_args={"prepare_threshold": None}` untuk pooler transaction mode.
 - Di Vercel (`VERCEL=1`), engine memakai `NullPool` agar koneksi tidak menumpuk.
 - Di lokal/CI, engine tetap memakai pool kecil.
+- `DATABASE_URL` production memakai host `aws-1-ap-southeast-1.pooler.supabase.com` dan port `6543`.
+- Host `aws-0` menyebabkan error `tenant/user ... not found`; jangan dipakai untuk project ini.
+- Setelah mengubah environment variable, deploy ulang agar nilai baru dipakai.
 
 ### 9.3 Perbaikan API
 
@@ -675,37 +701,59 @@ Status: sudah diperbaiki di `backend/app/core/db.py`.
 
 ### 9.4 CORS
 
-Produksi:
+Nilai sementara di Vercel production:
 
 ```text
-CORS_ORIGINS=https://apikah.vercel.app
+CORS_ORIGINS=https://apikah.vercel.app,http://localhost:5173
 ```
 
-Tambahkan domain kustom jika ada. Jangan memakai `*` untuk produksi.
-`CORS_ORIGIN_REGEX` belum dibaca oleh kode saat ini; jangan set variabel itu
-sampai dukungannya ditambahkan. Untuk preview Vercel, gunakan domain produksi
-atau tambahkan origin preview secara eksplisit.
+`https://apikah.vercel.app` masih placeholder karena frontend belum dibuat. Setelah domain frontend production ada, ganti nilainya dengan domain asli dan pertahankan `http://localhost:5173` hanya untuk development.
+
+Jangan memakai `*` untuk produksi. `CORS_ORIGIN_REGEX` belum dibaca oleh kode saat ini; jangan set variabel itu sampai dukungannya ditambahkan. Untuk preview Vercel, tambahkan origin preview secara eksplisit atau gunakan domain produksi.
 
 ### 9.5 Langkah deploy
 
-1. Push branch `feat/backend-deploy`.
-2. Di Vercel, import repo sebagai project baru.
-3. Set Root Directory ke `backend`.
-4. Set environment `DATABASE_URL`, `CORS_ORIGINS`, dan `STALE_AFTER_HOURS`.
-5. Deploy.
-6. Cek log build.
-7. Cek `/health`.
-8. Cek `/v1/meta`.
-9. Cek `/v1/risk/h1`.
-10. Cek CORS dari domain frontend.
+Karena GitHub auto-deploy belum aktif, deploy dilakukan manual dari `backend`:
 
-Smoke test:
+```powershell
+npx vercel login
+cd backend
+npx vercel link --yes --project apikah-api
+npx vercel deploy --prod --yes
+```
 
-```bash
-curl -sS https://apikah-api.vercel.app/health
-curl -sS https://apikah-api.vercel.app/v1/meta
-curl -sS -o /dev/null -w "%{http_code}\n" https://apikah-api.vercel.app/v1/risk/h1
-curl -sS -o /dev/null -w "%{http_code}\n" https://apikah-api.vercel.app/v1/risk/h7
+Set environment hanya sekali atau saat nilainya berubah. Saat diminta `Make it sensitive?`, pilih `yes` untuk `DATABASE_URL`; nilai sensitif tidak bisa dibaca ulang dari dashboard/CLI:
+
+```powershell
+npx vercel env add DATABASE_URL production --force
+npx vercel env add CORS_ORIGINS production --value "https://apikah.vercel.app,http://localhost:5173" --yes --force
+npx vercel env add STALE_AFTER_HOURS production --value 30 --yes --force
+```
+
+Setelah mengubah environment variable, deploy ulang:
+
+```powershell
+npx vercel deploy --prod --yes
+```
+
+Smoke test yang sudah dijalankan pada 1 Desember 2026:
+
+```powershell
+curl.exe -i https://apikah-api.vercel.app/health
+curl.exe -i https://apikah-api.vercel.app/v1/meta
+curl.exe -i https://apikah-api.vercel.app/v1/risk/h1
+```
+
+Hasil:
+
+- `/health` → `200 {"status":"ok","service":"apikah-api"}`
+- `/v1/meta` → `404 {"detail":"Belum ada run prediksi"}`
+- `/v1/risk/h1` → `404 {"detail":"Belum ada run prediksi"}`
+
+Jika `/v1/meta` mengembalikan `503 Database belum dikonfigurasi`, `DATABASE_URL` belum terpasang atau deployment belum diulang. Jika `500`, cek log dengan:
+
+```powershell
+npx vercel logs --since 10m --query "level:error"
 ```
 
 ### 9.6 Batasan Vercel
@@ -716,6 +764,8 @@ curl -sS -o /dev/null -w "%{http_code}\n" https://apikah-api.vercel.app/v1/risk/
 - Hobby bersifat non-komersial.
 - Cold start lebih singkat daripada Render Free.
 - Jangan menjalankan inference atau migrasi Alembic dari Vercel.
+- Tanpa koneksi Git, setiap perubahan harus dideploy manual dengan `npx vercel deploy --prod --yes`.
+- Environment variable bertipe sensitif tidak bisa dibaca ulang; simpan nilai aslinya di password manager.
 
 ## 10. Deploy frontend ke Vercel
 
@@ -728,7 +778,7 @@ VITE_API_BASE_URL=https://apikah-api.vercel.app
 VITE_DATA_MODE=api
 ```
 
-Preview deployment boleh memakai API produksi selama CORS mengizinkan pola preview.
+Preview deployment boleh memakai API produksi hanya jika origin preview ditambahkan eksplisit ke `CORS_ORIGINS`. Pola wildcard preview tidak didukung kode saat ini.
 
 ### 10.2 Perubahan kode
 
@@ -775,14 +825,24 @@ Jika memakai rewrite, `VITE_API_BASE_URL=/api`. CORS tetap dikonfigurasi untuk a
 
 ### 10.4 Langkah deploy
 
-1. Import repo ke Vercel.
-2. Root directory: `frontend`.
-3. Build command: `npm run build`.
-4. Output directory: `dist`.
-5. Set environment.
-6. Deploy.
-7. Cek peta, horizon, hotspot, detail sel, dan tabel wilayah.
-8. Cek perilaku saat API mati.
+Karena repo belum dimiliki akun Vercel, gunakan CLI seperti API:
+
+```powershell
+cd frontend
+npx vercel link --yes --project apikah-web
+npx vercel env add VITE_API_BASE_URL production --value "https://apikah-api.vercel.app" --yes
+npx vercel env add VITE_DATA_MODE production --value "api" --yes
+npx vercel deploy --prod --yes
+```
+
+Jika repo sudah di-fork atau dipindahkan ke akun sendiri, baru gunakan Git import dengan Root Directory `frontend`, build command `npm run build`, dan output directory `dist`.
+
+Setelah deploy:
+
+1. Catat domain frontend production.
+2. Ganti `CORS_ORIGINS` API dengan domain tersebut.
+3. Cek peta, horizon, hotspot, detail sel, dan tabel wilayah.
+4. Cek perilaku saat API mati atau mengembalikan `404` empty state.
 
 ## 11. Observability
 
@@ -836,16 +896,23 @@ Jangan menyimpan data mentah 16,9 GB atau fitur historis penuh di Supabase/R2 pr
 
 ## 14. Urutan eksekusi
 
-### Kondisi saat ini: model ada, prediksi belum ada
+### Kondisi saat ini: API live, prediksi belum ada
 
-Yang bisa dikerjakan sekarang:
+Sudah selesai:
 
-1. Buat Supabase dan jalankan migrasi.
-2. Seed `regions` dan `cell_registry`.
-3. Siapkan R2 dan unggah 18 artefak model + manifest.
-4. Perbaiki `vercel.json`, CORS, dan koneksi pooler.
-5. Deploy API dalam status siap, tetapi endpoint prediksi mengembalikan `404` sampai ada run sukses.
-6. Deploy frontend dengan adapter API dan empty state yang jelas.
+1. Supabase dibuat dan migrasi baseline `0001_initial` diterapkan.
+2. API Vercel dibuat dan dideploy lewat CLI.
+3. `DATABASE_URL`, `CORS_ORIGINS` sementara, dan `STALE_AFTER_HOURS` diisi di production.
+4. `/health` 200; `/v1/meta` dan `/v1/risk/h1` mengembalikan `404` empty state.
+
+Berikutnya:
+
+1. Seed `regions` dan `cell_registry` setelah daftar 3.583 sel disepakati.
+2. Siapkan R2 dan unggah 18 artefak model + manifest.
+3. Lengkapi migrasi operasional `0002`-`0004`.
+4. Tunggu prediksi asli dari tim ML, lalu seed `model_runs` dan `predictions_latest`.
+5. Deploy frontend dengan adapter API dan empty state yang jelas.
+6. Ganti `CORS_ORIGINS` placeholder dengan domain frontend production.
 7. Pastikan frontend tidak menampilkan data contoh sebagai fakta.
 
 Yang belum bisa dikerjakan:
@@ -860,7 +927,7 @@ Yang belum bisa dikerjakan:
 Syarat: tim ML memberikan satu file prediksi asli, misalnya Parquet atau GeoJSON satu tanggal.
 
 1. Seed `model_runs`, `predictions_latest`, `hotspots_recent`, `region_daily`.
-2. Deploy API.
+2. Redeploy API jika ada perubahan kode atau environment.
 3. Deploy frontend dengan adapter API.
 4. Smoke test end-to-end.
 5. Verifikasi tidak ada data contoh yang tampil.
@@ -883,7 +950,7 @@ Ini adalah jalur tercepat untuk menampilkan data asli tanpa menunggu pipeline ha
 ```text
 Prediksi asli ATAU panel fitur
   -> seed DB
-  -> API deploy
+  -> API (sudah live)
   -> frontend deploy
   -> pipeline harian
 ```
@@ -894,9 +961,19 @@ Selama prediksi asli dan panel fitur belum ada, critical path berhenti di “API
 
 Checklist ini adalah target produksi berisi data asli. Selama prediksi asli belum ada, hanya `/health` dan empty state yang boleh dianggap lulus. Endpoint data harus mengembalikan `404`/`503`, bukan data dummy.
 
+Status 1 Desember 2026:
+
+- [x] Supabase aktif dan migrasi baseline diterapkan.
+- [x] API Vercel live di `https://apikah-api.vercel.app`.
+- [x] `/health` 200.
+- [x] `/v1/meta` dan `/v1/risk/h1` 404 empty state.
+- [ ] Prediksi asli di database.
+- [ ] Frontend production dan CORS final.
+- [ ] R2 dan pipeline harian.
+
 ### API
 
-- [ ] `/health` 200.
+- [x] `/health` 200.
 - [ ] `/v1/meta` 200, `is_sample=false`, `generated_at` valid.
 - [ ] `/v1/risk/h1` 200, GeoJSON valid.
 - [ ] `/v1/risk/h2` 200.
@@ -1012,7 +1089,7 @@ where run_id = '<run_id>';
 2. Definisi `score`: `P(y>=1)` atau expected severity.
 3. Metode `drivers`: SHAP/`pred_contribs` atau array kosong.
 4. Apakah `h14` dan `h21` diekspos.
-5. Apakah Supabase dan R2 sudah dibuat.
+5. Supabase sudah dibuat; R2 belum. Domain frontend production juga belum ada.
 6. Mana yang lebih cepat disiapkan tim ML: ekspor satu tanggal prediksi atau panel fitur lengkap.
 
 ## 19. Referensi file
@@ -1031,6 +1108,8 @@ where run_id = '<run_id>';
 - `backend/contracts/api_contract.md`
 - `backend/Dockerfile`
 - `backend/vercel.json`
+- `backend/.python-version`
+- `backend/.gitignore` (mengabaikan `.vercel`, `.env`, dan `.env.local`)
 - `backend/render.yaml` (fallback)
 - `backend/requirements.txt`
 - `.github/workflows/daily.yml`
