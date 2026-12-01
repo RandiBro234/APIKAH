@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ProvinceFeature } from './lib/map-data'
 import { RISK_LEVELS } from './lib/risk'
+import type { CSSProperties } from 'react'
 import type { RiskLevel } from './types/geojson'
 
 // Pratinjau peta sebagai SVG statis: proyeksi equirectangular sederhana dari
@@ -174,8 +175,8 @@ export function MapPreview({ provinces, featured }: { provinces: ProvinceFeature
         role="img"
         aria-label="Peta risiko Indonesia: provinsi diwarnai menurut level risiko untuk periode yang dipilih"
       >
-        {drawing.shapes.map((shape) => (
-          <path key={shape.id} d={shape.path} fill={shape.fill} stroke="var(--paper-map-line)" strokeWidth="1" strokeLinejoin="round" />
+        {drawing.shapes.map((shape, index) => (
+          <path key={shape.id} d={shape.path} fill={shape.fill} stroke="var(--paper-map-line)" strokeWidth="1" strokeLinejoin="round" style={{ '--map-order': index } as CSSProperties} />
         ))}
         {drawing.pin && (
           <>
