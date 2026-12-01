@@ -19,7 +19,7 @@ export type IsoMatrix = [number, number, number, number, number, number]
 export type Layout = {
   matrix: IsoMatrix
   provincePath: string
-  borders: Array<{ kode: string; name: string; d: string }>
+  borders: Array<{ kode: string; name: string; d: string; level?: number }>
   borderMesh: string
   shadow: { cx: number; cy: number; rx: number; ry: number }
   kmPerPx: number
@@ -140,7 +140,7 @@ export function poleOf(geometry: Polygon | MultiPolygon): { lon: number; lat: nu
 
 export function buildLayout(
   provinceGeometry: Geometry,
-  collection: FeatureCollection<Polygon | MultiPolygon, { kode: string; kabupaten: string }>,
+  collection: FeatureCollection<Polygon | MultiPolygon, { kode: string; kabupaten: string; display_level?: number }>,
   width: number,
   height: number,
   provinceName: string,
@@ -174,6 +174,7 @@ export function buildLayout(
     kode: feature.properties.kode,
     name: feature.properties.kabupaten,
     d: path(feature.geometry) ?? '',
+    level: feature.properties.display_level,
   }))
   const borderMesh = borders.map((border) => border.d).join('')
 
