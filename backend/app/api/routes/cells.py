@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from ...core.db import get_db
 from ...repositories import queries
 from ...schemas.risk import CellDetail, CellHotspot, CellPrediction
+from ...services import r2_store
 from ..helpers import normalize_confidence, parse_horizon, to_local_iso, utcnow
 
 router = APIRouter(tags=["cells"])
@@ -20,6 +21,9 @@ def get_cell(
     horizon: str | None = Query(default=None),
     db: Session = Depends(get_db),
 ) -> CellDetail:
+    if r2_store.configured():
+        raise HTTPException(status_code=501, detail="Detail sel belum tersedia pada mode R2")
+
     horizon_days = parse_horizon(horizon) if horizon else None
 
     run = queries.latest_successful_run(db)

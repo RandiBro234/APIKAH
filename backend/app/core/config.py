@@ -27,6 +27,10 @@ class Settings:
     database_url: str
     supabase_url: str
     supabase_service_key: str
+    r2_endpoint: str
+    r2_bucket: str
+    r2_access_key_id: str
+    r2_secret_access_key: str
     r2_public_base_url: str
     cors_origins: tuple[str, ...]
     stale_after_hours: int
@@ -39,6 +43,10 @@ def load_settings() -> Settings:
         database_url=_normalize_database_url(os.getenv("DATABASE_URL", "")),
         supabase_url=os.getenv("SUPABASE_URL", ""),
         supabase_service_key=os.getenv("SUPABASE_SERVICE_KEY", ""),
+        r2_endpoint=os.getenv("R2_ENDPOINT", ""),
+        r2_bucket=os.getenv("R2_BUCKET", ""),
+        r2_access_key_id=os.getenv("R2_ACCESS_KEY_ID", ""),
+        r2_secret_access_key=os.getenv("R2_SECRET_ACCESS_KEY", ""),
         r2_public_base_url=os.getenv("R2_PUBLIC_BASE_URL", ""),
         cors_origins=_csv(os.getenv("CORS_ORIGINS", "http://localhost:5173")),
         stale_after_hours=int(os.getenv("STALE_AFTER_HOURS", "24")),

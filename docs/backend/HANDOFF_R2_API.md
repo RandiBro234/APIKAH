@@ -3,7 +3,7 @@
 Untuk pengelola project Vercel `apikah-api`. Tujuannya: dashboard prediksi
 minimal jalan tanpa menunggu Supabase.
 
-Status: kontrak `r2-api-v1` (draft). Berkas kontrak mesin: `backend/contracts/r2_contract.json`.
+Status: kontrak `r2-api-v1` sudah diimplementasikan di API Vercel. Data R2 untuk `2026-09-02` tersedia; frontend adapter belum aktif. Berkas kontrak mesin: `backend/contracts/r2_contract.json`.
 
 ## Peran
 
@@ -179,15 +179,31 @@ Lokal sebelum deploy:
 R2_ACCESS_KEY_ID=... R2_SECRET_ACCESS_KEY=... python backend/scripts/check_r2.py
 ```
 
-## 9. Yang belum siap di R2
+## 9. Status objek R2
 
-- `predictions/2026-09-02/risk_*.geojson` belum punya `horizon_days` dan
-  `target_date`. Sedang diperbarui agar sesuai kontrak.
-- `predictions/latest.json`, `meta.json`, `hotspots/72h.geojson`,
-  `hotspots/72h.meta.json` belum diunggah.
+Sudah tersedia dan sudah dibaca API:
 
-Sampai itu selesai, endpoint boleh mengembalikan 404/503. Kode API tetap bisa
-ditulis dan diuji dengan objek yang sudah ada (`predictions/2026-09-02/`).
+- `meta.json`
+- `predictions/latest.json`
+- `predictions/2026-09-02/risk_h1.geojson`
+- `predictions/2026-09-02/risk_h2.geojson`
+- `predictions/2026-09-02/risk_h7.geojson`
+- `predictions/2026-09-02/predictions.parquet`
+- `predictions/2026-09-02/checksums.sha256`
+- `hotspots/72h.geojson`
+- `hotspots/72h.meta.json`
+- `models/v2026.12.1/` (manifest, preprocess, checksums, 18 artefak)
+
+Hasil smoke test production:
+
+- `/v1/meta` 200
+- `/v1/risk/h1` 200, ETag `"2026-09-02-h1"`
+- `/v1/risk/h2` 200
+- `/v1/risk/h7` 200
+- `/v1/hotspots` 200, sekitar 3,3 MB
+- `/v1/cells`, `/v1/regions`, `/v1/metrics`, `/v1/history` 501
+
+Frontend masih perlu adapter API; server tidak mengirim data contoh.
 
 ## 10. Deploy
 
@@ -198,5 +214,5 @@ npx vercel link --project apikah-api
 npx vercel deploy --prod --yes
 ```
 
-Deploy hanya dari commit bersih (`git status --porcelain` kosong) dan catat SHA
-untuk `/health`.
+Deploy production terakhir: `https://apikah-api.vercel.app`. Deploy berikutnya
+tetap manual lewat Vercel CLI karena GitHub auto-deploy belum aktif.

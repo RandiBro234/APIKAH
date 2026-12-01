@@ -1,12 +1,13 @@
 """Metrik verifikasi harian."""
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
 from ...core.db import get_db
 from ...repositories import queries
 from ...schemas.risk import MetricRecord, MetricsResponse
+from ...services import r2_store
 from ..helpers import parse_horizon
 
 router = APIRouter(tags=["metrics"])
@@ -18,6 +19,9 @@ def get_metrics(
     horizon: str | None = Query(default=None),
     db: Session = Depends(get_db),
 ) -> MetricsResponse:
+    if r2_store.configured():
+        raise HTTPException(status_code=501, detail="Metrik belum tersedia pada mode R2")
+
     horizon_days = parse_horizon(horizon) if horizon else None
     rows = queries.metrics_since(db, days, horizon_days)
     return MetricsResponse(

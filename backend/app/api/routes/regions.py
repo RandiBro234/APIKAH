@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from ...core.db import get_db
 from ...repositories import queries
 from ...schemas.risk import RegionRecord, RegionResponse
+from ...services import r2_store
 from ..helpers import parse_horizon
 
 router = APIRouter(tags=["regions"])
@@ -21,6 +22,9 @@ def get_regions(
     limit: int = Query(default=20, ge=1, le=100),
     db: Session = Depends(get_db),
 ) -> RegionResponse:
+    if r2_store.configured():
+        raise HTTPException(status_code=501, detail="Agregat wilayah belum tersedia pada mode R2")
+
     horizon_days = parse_horizon(horizon)
     if horizon_days == 0:
         raise HTTPException(status_code=400, detail="Peringkat wilayah butuh horizon >= 1")

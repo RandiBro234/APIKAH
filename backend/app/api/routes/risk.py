@@ -12,6 +12,7 @@ from ...schemas.risk import (
     RiskFeatureCollection,
     RiskProperties,
 )
+from ...services import r2_store
 from ..helpers import cell_polygon, parse_horizon
 
 router = APIRouter(tags=["risk"])
@@ -24,7 +25,45 @@ def get_risk(
     province: str | None = Query(default=None),
     level: int | None = Query(default=None, ge=1, le=4),
     db: Session = Depends(get_db),
-) -> RiskFeatureCollection:
+) -> RiskFeatureCollection | Response:
+    if r2_store.configured():
+        key_horizon = horizon.strip().lower()
+        if key_horizon not in {"h1", "h2", "h7"}:
+            raise HTTPException(status_code=400, detail="Horizon harus h1, h2, atau h7")
+
+        try:
+            latest = r2_store.get_json("predictions/latest.json")
+        except r2_store.R2ObjectNotFound as exc:
+            raise HTTPException(status_code=503, detail="Belum ada prediksi") from exc
+        except (r2_store.R2Unavailable, r2_store.R2NotConfigured) as exc:
+            raise HTTPException(status_code=503, detail="Sumber data tidak dapat diakses") from exc
+
+        if not isinstance(latest, dict):
+            raise HTTPException(status_code=503, detail="Sumber data tidak dapat diakses")
+
+        date = str(latest.get("date") or "")
+        entry = (latest.get("horizons") or {}).get(key_horizon)
+        if not date or not isinstance(entry, dict):
+            raise HTTPException(status_code=404, detail="Data untuk horizon ini belum tersedia")
+
+        filename = str(entry.get("file") or f"risk_{key_horizon}.geojson")
+        key = f"predictions/{date}/{filename}"
+        try:
+            payload = r2_store.get_bytes(key)
+        except r2_store.R2ObjectNotFound as exc:
+            raise HTTPException(status_code=404, detail="Data untuk horizon ini belum tersedia") from exc
+        except (r2_store.R2Unavailable, r2_store.R2NotConfigured) as exc:
+            raise HTTPException(status_code=503, detail="Sumber data tidak dapat diakses") from exc
+
+        return Response(
+            content=payload,
+            media_type="application/geo+json",
+            headers={
+                "Cache-Control": "public, s-maxage=300, stale-while-revalidate=60",
+                "ETag": f'"{date}-{key_horizon}"',
+            },
+        )
+
     horizon_days = parse_horizon(horizon)
 
     if horizon_days == 0:

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from datetime import timedelta
 
-from fastapi import APIRouter, Depends, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy.orm import Session
 
 from ...core.db import get_db
@@ -14,6 +14,7 @@ from ...schemas.risk import (
     HotspotProperties,
     PointGeometry,
 )
+from ...services import r2_store
 from ..helpers import normalize_confidence, to_local_iso, utcnow
 
 router = APIRouter(tags=["hotspots"])
@@ -24,7 +25,21 @@ def get_hotspots(
     response: Response,
     hours: int = Query(default=72, ge=1, le=168),
     db: Session = Depends(get_db),
-) -> HotspotFeatureCollection:
+) -> HotspotFeatureCollection | Response:
+    if r2_store.configured():
+        try:
+            payload = r2_store.get_bytes("hotspots/72h.geojson")
+        except r2_store.R2ObjectNotFound as exc:
+            raise HTTPException(status_code=404, detail="Data hotspot belum tersedia") from exc
+        except (r2_store.R2Unavailable, r2_store.R2NotConfigured) as exc:
+            raise HTTPException(status_code=503, detail="Sumber data tidak dapat diakses") from exc
+
+        return Response(
+            content=payload,
+            media_type="application/geo+json",
+            headers={"Cache-Control": "public, s-maxage=120, stale-while-revalidate=60"},
+        )
+
     since = utcnow() - timedelta(hours=hours)
     rows = queries.hotspots_since(db, since)
 
