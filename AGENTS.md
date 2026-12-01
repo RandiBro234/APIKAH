@@ -1,13 +1,29 @@
 # HotSpot Project Agent Guide
 
-## Overview
-- Hotspot risk prediction pipeline for Karhutla (forest fires)
-- Two main parts:
-  1. `hotspot_crawler/` - Downloads and processes weather/static data
-  2. `modeling/` - Jupyter notebooks for EDA and model training
-  3. `frontend/` - React + Vite dashboard (see frontend section below)
-- Data range: Jan 2012 - Sep 2026 (0.25 degree grid, daily)
-- Primary data sources: Copernicus (ERA5-Land via CDS, Fire Risk via EWDS)
+## Keputusan Proyek
+- Prediksi pada tingkat kabupaten/kota. Horizon: Aktual (`d0`), Besok (`d1`), Lusa (`d2`), Minggu depan (`d7`). Kontrak frontend saat ini menggunakan `h1`, `h2`, dan `h7` untuk horizon prediksi; jangan samakan kode tersebut dengan `d1`, `d2`, atau `d7` tanpa persetujuan Backend.
+- Status model `0–3` dipetakan ke UI: `0` Rendah, `1` Sedang, `2` Tinggi, `3` Sangat tinggi. Kontrak frontend lama menggunakan `level` `1–4`; ikuti kontrak aktif sampai Backend memperbaruinya.
+- Metode model: XGBoost. Rentang data proyek: Januari 2012–September 2026; jangan menyebutnya 2012–2026 penuh.
+- Stack yang telah dipastikan di proyek: React + Vite + TypeScript + Tailwind CSS, FastAPI, PostgreSQL, SQLAlchemy 2, Alembic, Docker Compose. Supabase belum menjadi keputusan yang selaras dengan konfigurasi PostgreSQL proyek.
+
+## Bahasa dan Klaim
+- Gunakan istilah “risiko munculnya hotspot” dan “perkiraan area terdampak”. Dampak harus ditampilkan sebagai rentang.
+- Tampilkan pernyataan: “Hotspot adalah deteksi satelit, bukan konfirmasi kebakaran.”
+- Data simulasi harus berlabel “DATA CONTOH”; jangan tampilkan sebagai fakta.
+
+## Kepemilikan dan Kontrak Data
+- Hormati kepemilikan folder yang ditetapkan tim. Jangan mengubah folder milik agen lain; ajukan perubahan kepada pemiliknya.
+- Backend memegang kontrak API/data. Catat perubahan kontrak pada bagian `CATATAN PERUBAHAN` dan koordinasikan dengan Backend sebelum mengubah implementasi.
+
+## Aturan Kerja
+- Kerjakan satu urusan per perubahan dengan langkah kecil. Baca file sebelum mengubahnya; baca ulang sebelum edit bila ada perubahan bersamaan.
+- Jangan menulis rahasia ke repositori. Simpan rahasia lokal di `.env` yang tidak di-commit; dokumentasikan nama variabel dan nilai contoh non-rahasia di `.env.example`.
+- Setelah tugas, jalankan pemeriksaan yang relevan dan laporkan perubahan, berkas, hasil pemeriksaan, serta hal yang belum terselesaikan.
+
+## CATATAN PERUBAHAN
+- Stack diselaraskan dengan konfigurasi proyek yang ada: FastAPI, PostgreSQL (SQLAlchemy 2 + Alembic), Docker Compose. Jangan anggap Supabase aktif tanpa keputusan tim dan pembaruan konfigurasi.
+- Layanan yang dijalankan melalui Docker Compose, variabel `.env`, cakupan layanan Compose, dan skema database harus diverifikasi terhadap konfigurasi aktual sebelum dijadikan aturan. Migrasi skema hanya melalui Alembic.
+- Frontend memakai API backend; sebelum backend siap, data contoh boleh dipakai hanya dengan kontrak yang sama dan label “DATA CONTOH”.
 
 ## Dokumen acuan (baca dulu)
 - `docs/pipeline/README.md` — perintah dan lokasi data yang aktif

@@ -6,9 +6,9 @@ import { HORIZONS, type HorizonKey } from './lib/horizons'
 import { loadKabupatenGeojson } from './lib/map-data'
 import { RISK_LEVELS, riskColor } from './lib/risk'
 import {
-  ISO_SQUASH,
   WALL_LAYERS,
   WALL_STEP,
+  ISO_SQUASH,
   buildLayout,
   dropTinyParts,
   poleOf,
@@ -23,16 +23,12 @@ type DioramaProperties = KabupatenProperties & {
 }
 type DioramaCollection = FeatureCollection<Polygon | MultiPolygon, DioramaProperties>
 type DioramaFeature = DioramaCollection['features'][number]
-type Disc = {
+type HotspotMark = {
   kode: string
   name: string
-  level: RiskLevel
   hotspot: number
-  coverage: number
   x: number
   y: number
-  r: number
-  rank: number
 }
 
 type Props = {
@@ -77,75 +73,6 @@ function useCountUp(target: number, duration = 500): number {
   return value
 }
 
-const RiskDisc = memo(function RiskDisc({ disc, selected, hovered, index, zoomed, onHover, onLeave, onSelect }: {
-  disc: Disc
-  selected: boolean
-  hovered: boolean
-  index: number
-  zoomed: boolean
-  onHover: (kode: string) => void
-  onLeave: () => void
-  onSelect: (kode: string) => void
-}) {
-  const lift = selected ? 6 : hovered ? 4 : 0
-  const color = riskColor(disc.level)
-  const radius = disc.rank >= 10 && zoomed ? 8 : disc.r
-  const thickness = 5
-  const strokeWidth = 1.5
-  const ringWidth = 2.5
-  const ringGap = 7
-  return (
-    <g className="iso-disc-anim" style={{ animationDelay: `${Math.min(index, 9) * 30}ms` }}>
-      <g className="iso-disc-scale">
-      <g
-        className={`iso-disc${selected ? ' is-selected' : ''}${hovered ? ' is-hovered' : ''}`}
-        data-kode={disc.kode}
-        style={{ transform: `translateY(${-lift}px)` }}
-        tabIndex={0}
-        role="button"
-        aria-label={`${disc.name}, ${RISK_LEVELS[disc.level].label}, ${disc.hotspot} hotspot 72 jam`}
-        onPointerEnter={() => onHover(disc.kode)}
-        onPointerLeave={onLeave}
-        onFocus={() => onHover(disc.kode)}
-        onBlur={onLeave}
-        onMouseUp={() => onSelect(disc.kode)}
-        onKeyDown={(event) => {
-          if (event.key === 'Enter' || event.key === ' ') {
-            event.preventDefault()
-            onSelect(disc.kode)
-          }
-        }}
-      >
-        <ellipse cx={disc.x} cy={disc.y + thickness} rx={radius} ry={radius * ISO_SQUASH} fill="rgba(20,20,20,.16)" />
-        <ellipse cx={disc.x} cy={disc.y + thickness / 2} rx={radius} ry={radius * ISO_SQUASH} fill="rgba(20,20,20,.2)" />
-        <ellipse className="iso-disc-top" cx={disc.x} cy={disc.y} rx={radius} ry={radius * ISO_SQUASH} fill={color} stroke="#ffffff" strokeWidth={strokeWidth} />
-        {selected && (
-          <ellipse className="iso-ring" cx={disc.x} cy={disc.y} rx={radius + ringGap} ry={(radius + ringGap) * ISO_SQUASH} fill="none" stroke="var(--accent)" strokeWidth={ringWidth} />
-        )}
-      </g>
-      </g>
-    </g>
-  )
-})
-
-const HitPath = memo(function HitPath({ kode, d, onHover }: {
-  kode: string
-  d: string
-  onHover: (kode: string | null) => void
-}) {
-  return (
-    <path
-      d={d}
-      fill="rgba(0,0,0,0)"
-      pointerEvents="all"
-      className="iso-hit"
-      data-kode={kode}
-      onPointerEnter={() => onHover(kode)}
-      onPointerLeave={() => onHover(null)}
-    />
-  )
-})
-
 const BorderMesh = memo(function BorderMesh({ d }: { d: string }) {
   return (
     <>
@@ -170,9 +97,11 @@ export function ProvinceDiorama({ province, horizon, generatedAt, closing = fals
   const [selectedKode, setSelectedKode] = useState<string | null>(null)
   const [hoverKode, setHoverKode] = useState<string | null>(null)
   const [tab, setTab] = useState<'risiko' | 'hotspot'>('risiko')
+  const [searchQuery, setSearchQuery] = useState('')
+  const [sortMode, setSortMode] = useState<'risk' | 'hotspots' | 'name'>('risk')
+  const [showRegionList, setShowRegionList] = useState(false)
   const [zoomState, setZoomState] = useState<ZoomTransform>(zoomIdentity)
   useEffect(() => { zoomStateRef.current = zoomState }, [zoomState])
-  const [zoomed, setZoomed] = useState(false)
   const [legendOpen, setLegendOpen] = useState(false)
 
   useEffect(() => {
@@ -266,6 +195,17 @@ export function ProvinceDiorama({ province, horizon, generatedAt, closing = fals
         return (b.properties.hotspot_72h ?? 0) - (a.properties.hotspot_72h ?? 0)
       })
   }, [displayCollection])
+  const visibleRows = useMemo(() => {
+    const query = searchQuery.trim().toLocaleLowerCase('id')
+    return affectedRows
+      .filter((row) => row.properties.kabupaten.toLocaleLowerCase('id').includes(query))
+      .sort((a, b) => {
+        if (sortMode === 'name') return a.properties.kabupaten.localeCompare(b.properties.kabupaten, 'id')
+        if (sortMode === 'hotspots') return (b.properties.hotspot_72h ?? 0) - (a.properties.hotspot_72h ?? 0)
+        return (b.properties.display_level ?? 0) - (a.properties.display_level ?? 0)
+          || (b.properties.hotspot_72h ?? 0) - (a.properties.hotspot_72h ?? 0)
+      })
+  }, [affectedRows, searchQuery, sortMode])
 
   const effectiveSelectedKode = selectedKode && affectedRows.some((row) => row.properties.kode === selectedKode) ? selectedKode : null
   const selectedRow = useMemo(
@@ -281,6 +221,14 @@ export function ProvinceDiorama({ province, horizon, generatedAt, closing = fals
   const animatedHotspot = useCountUp(summaryHotspot)
   const selectedCoverage = useCountUp(coverageOf(selectedRow))
   const selectedHotspot = useCountUp(selectedRow?.properties.hotspot_72h ?? 0)
+  const selectedRiskLevel = selectedRow?.properties.display_level
+  const recommendations = selectedRiskLevel === 4
+    ? ['Koordinasikan verifikasi lapangan dengan petugas setempat.', 'Prioritaskan pemantauan wilayah dan perbarui informasi secara berkala.']
+    : selectedRiskLevel === 3
+      ? ['Tingkatkan pemantauan dan patroli di wilayah dengan risiko tinggi.', 'Koordinasikan kesiapsiagaan dengan pihak terkait.']
+      : selectedRiskLevel === 2
+        ? ['Pantau perubahan kondisi dan ikuti pembaruan risiko.', 'Siapkan koordinasi bila tingkat risiko meningkat.']
+        : ['Lanjutkan pemantauan rutin dan periksa pembaruan berikutnya.']
 
   const layout = useMemo(() => {
     if (!displayCollection) return null
@@ -299,7 +247,6 @@ export function ProvinceDiorama({ province, horizon, generatedAt, closing = fals
       pending = null
       if (!transform) return
       group.setAttribute('transform', `translate(${transform.x} ${transform.y}) scale(${transform.k})`)
-      group.style.setProperty('--inv-scale', String(1 / transform.k))
       zoomStateRef.current = transform
     }
     const schedule = (transform: ZoomTransform) => {
@@ -336,7 +283,6 @@ export function ProvinceDiorama({ province, horizon, generatedAt, closing = fals
         mapCardRef.current?.classList.remove('is-gesturing')
         const transform = zoomStateRef.current
         setZoomState(transform)
-        setZoomed(transform.k > 2)
       })
       .on('zoom', (event) => schedule(event.transform))
     zoomBehaviorRef.current = behavior
@@ -344,7 +290,6 @@ export function ProvinceDiorama({ province, horizon, generatedAt, closing = fals
     selection.call(behavior)
     selection.call(behavior.transform, zoomStateRef.current)
     group.setAttribute('transform', `translate(${zoomStateRef.current.x} ${zoomStateRef.current.y}) scale(${zoomStateRef.current.k})`)
-    group.style.setProperty('--inv-scale', String(1 / zoomStateRef.current.k))
     return () => {
       if (frame) cancelAnimationFrame(frame)
       selection.on('.zoom', null)
@@ -352,66 +297,46 @@ export function ProvinceDiorama({ province, horizon, generatedAt, closing = fals
     }
   }, [size.width, size.height, layout])
 
-  const discs = useMemo<Disc[]>(() => {
+  const hotspotMarks = useMemo<HotspotMark[]>(() => {
     if (!layout) return []
-    const ranked = [...affectedRows].sort((a, b) => (b.properties.hotspot_72h ?? 0) - (a.properties.hotspot_72h ?? 0))
-    const maxHotspot = Math.max(1, ...ranked.map((row) => row.properties.hotspot_72h ?? 0))
-    const items: Disc[] = []
-    for (const [index, row] of ranked.entries()) {
+    const items: HotspotMark[] = []
+    for (const row of affectedRows) {
       const pole = poleOf(row.geometry)
       const point = pole ? layout.project(pole.lon, pole.lat) : null
       if (!pole || !point) continue
-      const edge = layout.project(pole.lon + pole.distance, pole.lat)
-      const maxRadius = edge ? Math.abs(edge[0] - point[0]) : 34
-      const baseRadius = index < 10 ? 10 + 24 * ((row.properties.hotspot_72h ?? 0) / maxHotspot) : 4.5
       items.push({
         kode: row.properties.kode,
         name: row.properties.kabupaten,
-        level: (row.properties.display_level ?? 1) as RiskLevel,
         hotspot: row.properties.hotspot_72h ?? 0,
-        coverage: coverageOf(row),
         x: point[0],
         y: point[1],
-        r: Math.max(4, Math.min(34, baseRadius, Math.max(6, maxRadius * 0.85))),
-        rank: index,
       })
-    }
-    for (let iteration = 0; iteration < 4; iteration += 1) {
-      for (let i = 0; i < Math.min(10, items.length); i += 1) {
-        for (let j = i + 1; j < Math.min(10, items.length); j += 1) {
-          const distance = Math.hypot(items[i].x - items[j].x, items[i].y - items[j].y)
-          if (distance < items[i].r + items[j].r + 4) {
-            items[i] = { ...items[i], r: Math.max(6, items[i].r * 0.85) }
-            items[j] = { ...items[j], r: Math.max(6, items[j].r * 0.85) }
-          }
-        }
-      }
     }
     return items
   }, [affectedRows, layout])
 
-  const selectedDisc = discs.find((disc) => disc.kode === effectiveSelectedKode) ?? null
-  const selectedScreen = useMemo(() => selectedDisc
+  const selectedHotspotMark = hotspotMarks.find((mark) => mark.kode === effectiveSelectedKode) ?? null
+  const selectedScreen = useMemo(() => selectedHotspotMark
     ? {
-        x: zoomState.x + selectedDisc.x * zoomState.k,
-        y: zoomState.y + selectedDisc.y * zoomState.k,
-        r: selectedDisc.r,
+        x: zoomState.x + selectedHotspotMark.x * zoomState.k,
+        y: zoomState.y + selectedHotspotMark.y * zoomState.k,
+        r: 6,
       }
-    : null, [selectedDisc, zoomState])
+    : null, [selectedHotspotMark, zoomState])
 
   const callout = useMemo(() => {
-    if (!selectedDisc || !selectedScreen || size.width <= 0) return null
+    if (!selectedRow || !selectedScreen || size.width <= 0) return null
     const { x: sx, y: sy, r } = selectedScreen
     if (sx < -r || sy < -r || sx > size.width + r || sy > size.height + r) return null
     const width = Math.min(size.width < 500 ? 180 : 220, size.width - 16)
     const height = 92
     const gap = 18
-    const others = discs
-      .filter((disc) => disc.kode !== selectedDisc.kode)
-      .map((disc) => ({
-        x: zoomState.x + disc.x * zoomState.k,
-        y: zoomState.y + disc.y * zoomState.k,
-        r: disc.r,
+    const others = hotspotMarks
+      .filter((mark) => mark.kode !== selectedRow.properties.kode)
+      .map((mark) => ({
+        x: zoomState.x + mark.x * zoomState.k,
+        y: zoomState.y + mark.y * zoomState.k,
+        r: 5,
       }))
     const candidates = [
       { placement: 'above' as const, left: sx - width / 2, top: sy - r * ISO_SQUASH - gap - height },
@@ -446,30 +371,30 @@ export function ProvinceDiorama({ province, horizon, generatedAt, closing = fals
       width,
       placement: best.placement,
     }
-  }, [selectedDisc, selectedScreen, discs, zoomState, size.width, size.height])
+  }, [selectedRow, selectedScreen, hotspotMarks, zoomState, size.width, size.height])
 
   const labels = useMemo(() => {
     if (zoomState.k <= 2) return []
     const placed: Array<{ x1: number; y1: number; x2: number; y2: number }> = []
     const items: Array<{ kode: string; name: string; x: number; y: number }> = []
-    for (const disc of discs) {
-      if (disc.kode === effectiveSelectedKode) continue
-      const sx = zoomState.x + disc.x * zoomState.k
-      const sy = zoomState.y + disc.y * zoomState.k
+    for (const mark of hotspotMarks) {
+      if (mark.kode === effectiveSelectedKode) continue
+      const sx = zoomState.x + mark.x * zoomState.k
+      const sy = zoomState.y + mark.y * zoomState.k
       if (sx < 0 || sy < 0 || sx > size.width || sy > size.height) continue
-      const text = disc.name
+      const text = mark.name
       const width = text.length * 5.4 + 4
-      let x = sx + disc.r + 6
-      if (x + width > size.width - 6) x = sx - disc.r - 6 - width
+      let x = sx + 10
+      if (x + width > size.width - 6) x = sx - 16 - width
       if (x < 6) continue
       const y = sy - 5
       const rect = { x1: x - 2, y1: y - 8, x2: x + width + 2, y2: y + 4 }
       if (placed.some((item) => !(rect.x2 < item.x1 || rect.x1 > item.x2 || rect.y2 < item.y1 || rect.y1 > item.y2))) continue
       placed.push(rect)
-      items.push({ kode: disc.kode, name: text, x, y })
+        items.push({ kode: mark.kode, name: text, x, y })
     }
     return items
-  }, [discs, zoomState, size.width, size.height, effectiveSelectedKode])
+  }, [hotspotMarks, zoomState, size.width, size.height, effectiveSelectedKode])
 
   const scaleBar = useMemo(() => {
     if (!layout || !Number.isFinite(layout.kmPerPx) || layout.kmPerPx <= 0) return null
@@ -491,9 +416,8 @@ export function ProvinceDiorama({ province, horizon, generatedAt, closing = fals
     if (!svg) return
     const onDown = (event: MouseEvent) => {
       const target = event.target as Element | null
-      const disc = target?.closest?.('.iso-disc')
-      const hit = target?.closest?.('.iso-hit')
-      const kode = disc?.getAttribute('data-kode') ?? hit?.getAttribute('data-kode') ?? null
+      const area = target?.closest?.('.iso-area')
+      const kode = area?.getAttribute('data-kode') ?? null
       pendingSelectRef.current = { kode, x: event.clientX, y: event.clientY, dragged: false }
     }
     svg.addEventListener('mousedown', onDown, true)
@@ -653,33 +577,43 @@ export function ProvinceDiorama({ province, horizon, generatedAt, closing = fals
                   </g>
                   <g transform={`matrix(${layout.matrix.join(' ')})`}>
                     <path d={layout.provincePath} fill="var(--iso-surface)" />
-                    {layout.borders.map((border) => {
-                      const hovered = hoverKode === border.kode
-                      const selected = effectiveSelectedKode === border.kode
-                      if (!hovered && !selected) return null
-                      return <path key={`overlay-${border.kode}`} d={border.d} fill="rgba(20,20,20,.07)" pointerEvents="none" />
-                    })}
                     {layout.borders.map((border) => (
-                      <HitPath key={`hit-${border.kode}`} kode={border.kode} d={border.d} onHover={hover} />
+                      <path
+                        key={`area-${border.kode}`}
+                        d={border.d}
+                        fill={border.level ? riskColor(border.level as RiskLevel) : 'var(--iso-surface)'}
+                        fillOpacity={border.level ? RISK_LEVELS[border.level as RiskLevel].opacity : 1}
+                        stroke={effectiveSelectedKode === border.kode || hoverKode === border.kode ? 'var(--text)' : 'var(--iso-border-under)'}
+                        strokeWidth={effectiveSelectedKode === border.kode ? 2.5 : hoverKode === border.kode ? 2 : 1.2}
+                        strokeLinejoin="round"
+                        vectorEffect="non-scaling-stroke"
+                        className="iso-area"
+                        data-kode={border.kode}
+                        role="button"
+                        tabIndex={0}
+                        aria-label={`${border.name}, ${border.level ? RISK_LEVELS[border.level as RiskLevel].label : 'tanpa data risiko'}`}
+                        onPointerEnter={() => hover(border.kode)}
+                        onPointerLeave={clearHover}
+                        onFocus={() => hover(border.kode)}
+                        onBlur={clearHover}
+                        onClick={() => select(border.kode)}
+                        onKeyDown={(event) => {
+                          if (event.key === 'Enter' || event.key === ' ') {
+                            event.preventDefault()
+                            select(border.kode)
+                          }
+                        }}
+                      />
                     ))}
                     <g pointerEvents="none">
                       <BorderMesh d={layout.borderMesh} />
                     </g>
                   </g>
                 </g>
-                {discs.filter((disc) => disc.rank < 10 || zoomed).map((disc, index) => (
-                  <RiskDisc
-                    key={disc.kode}
-                    disc={disc}
-                    index={index}
-                    zoomed={zoomed}
-                    selected={effectiveSelectedKode === disc.kode}
-                    hovered={hoverKode === disc.kode}
-                    onHover={hover}
-                    onLeave={clearHover}
-                    onSelect={select}
-                   
-                  />
+                {hotspotMarks.filter((mark) => mark.hotspot > 0).map((mark) => (
+                  <g key={`hotspot-${mark.kode}`} transform={`translate(${mark.x} ${mark.y})`} pointerEvents="none">
+                    <circle r={Math.max(2, Math.min(5, Math.sqrt(mark.hotspot) * 0.7))} fill="var(--accent)" stroke="var(--surface)" strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
+                  </g>
                 ))}
                 </g>
                 {labels.map((label) => (
@@ -696,13 +630,14 @@ export function ProvinceDiorama({ province, horizon, generatedAt, closing = fals
                 Legenda
               </button>
               {legendOpen && (
-                <div className="iso-legend-panel" role="dialog" aria-label="Legenda piringan risiko">
+                <div className="iso-legend-panel" role="dialog" aria-label="Legenda warna risiko dan hotspot">
                   <div className="iso-legend-levels">
                     {[1, 2, 3, 4].map((level) => (
                       <span key={level}><i style={{ background: riskColor(level as RiskLevel) }} aria-hidden="true" />{RISK_LEVELS[level as RiskLevel].label}</span>
                     ))}
                   </div>
-                  <span className="iso-legend-size">Ukuran piringan = hotspot 72 jam</span>
+                  <span className="iso-legend-size"><i className="iso-legend-hotspot" aria-hidden="true" />Titik hotspot 72 jam</span>
+                  <span className="iso-legend-size">Warna area menunjukkan level risiko</span>
                 </div>
               )}
             </div>
@@ -726,11 +661,11 @@ export function ProvinceDiorama({ province, horizon, generatedAt, closing = fals
               <div className="iso-empty" role="status">Tidak ada kabupaten terdampak pada horizon ini</div>
             )}
 
-            {selectedDisc && callout && (
+            {selectedRow && callout && (
               <div className={`iso-callout is-${callout.placement}`} style={{ left: callout.left, top: callout.top, width: callout.width }} role="status">
-                <strong>{selectedDisc.name}</strong>
+                <strong>{selectedRow.properties.kabupaten}</strong>
                 <div className="iso-callout-value">{selectedCoverage.toFixed(1)}%<span>cakupan area berisiko</span></div>
-                <span>{selectedDisc.hotspot} hotspot 72 jam</span>
+                <span>{Math.round(selectedHotspot)} hotspot 72 jam</span>
               </div>
             )}
           </div>
@@ -783,43 +718,75 @@ export function ProvinceDiorama({ province, horizon, generatedAt, closing = fals
           </section>
         </div>
 
-        <aside className="diorama-list" aria-label="Daftar kabupaten terdampak">
-          <div className="diorama-list-head">
-            <p className="eyebrow">KABUPATEN TERDAMPAK</p>
-            <span>{affectedRows.length}</span>
-          </div>
-          <div className="diorama-rows" ref={rowsRef}>
-            {affectedRows.length === 0 ? (
-              <p className="diorama-empty">Tidak ada kabupaten terdampak pada horizon ini.</p>
-            ) : (
-              <ol className="diorama-rowlist">
-                {affectedRows.map((row, index) => {
-                  const level = (row.properties.display_level ?? 1) as RiskLevel
-                  const coverage = coverageOf(row)
-                  return (
-                    <li key={row.properties.kode}>
-                      <button
-                        type="button"
-                        data-kode={row.properties.kode}
-                        style={{ ['--i' as string]: index }}
-                        className={`diorama-row${effectiveSelectedKode === row.properties.kode ? ' is-selected' : ''}${hoverKode === row.properties.kode ? ' is-hovered' : ''}`}
-                        onClick={() => select(row.properties.kode)}
-                        onMouseEnter={() => hover(row.properties.kode)}
-                        onMouseLeave={() => hover(null)}
-                        onFocus={() => hover(row.properties.kode)}
-                        onBlur={() => hover(null)}
-                      >
-                        <span className="diorama-row-dot" style={{ background: `var(${RISK_LEVELS[level].colorToken})` }} aria-hidden="true" />
-                        <span className="diorama-row-name">{row.properties.kabupaten}</span>
-                        <span className="diorama-row-bar" aria-hidden="true"><i style={{ width: `${coverage}%`, background: `var(${RISK_LEVELS[level].colorToken})` }} /></span>
-                        <span className="diorama-row-value">{coverage.toFixed(1)}%</span>
-                      </button>
-                    </li>
-                  )
-                })}
-              </ol>
-            )}
-          </div>
+        <aside className="diorama-list" aria-label={showRegionList ? 'Daftar kabupaten terdampak' : 'Rekomendasi kabupaten terpilih'}>
+          {showRegionList ? (
+            <>
+              <div className="diorama-list-head">
+                <div><p className="eyebrow">KABUPATEN TERDAMPAK</p><span className="diorama-list-caption">Pilih wilayah untuk melihat detail</span></div>
+                <span className="diorama-list-count">{visibleRows.length} / {affectedRows.length}</span>
+              </div>
+              <div className="diorama-list-tools">
+                <label className="diorama-search"><span className="sr-only">Cari kabupaten/kota</span><input type="search" value={searchQuery} onChange={(event) => setSearchQuery(event.target.value)} placeholder="Cari kabupaten/kota" /></label>
+                <label className="diorama-sort"><span className="sr-only">Urutkan daftar</span><select value={sortMode} onChange={(event) => setSortMode(event.target.value as typeof sortMode)}><option value="risk">Risiko tertinggi</option><option value="hotspots">Hotspot terbanyak</option><option value="name">Nama A-Z</option></select></label>
+              </div>
+              <div className="diorama-rows" ref={rowsRef}>
+                {affectedRows.length === 0 ? (
+                  <p className="diorama-empty">Belum ada data kabupaten terdampak untuk periode ini.</p>
+                ) : visibleRows.length === 0 ? (
+                  <p className="diorama-empty">Tidak ada kabupaten/kota yang cocok. Coba nama lain.</p>
+                ) : (
+                  <ol className="diorama-rowlist">
+                    {visibleRows.map((row, index) => {
+                      const level = (row.properties.display_level ?? 1) as RiskLevel
+                      const coverage = coverageOf(row)
+                      return (
+                        <li key={row.properties.kode}>
+                          <button
+                            type="button"
+                            data-kode={row.properties.kode}
+                            style={{ ['--i' as string]: index }}
+                            className={`diorama-row${effectiveSelectedKode === row.properties.kode ? ' is-selected' : ''}${hoverKode === row.properties.kode ? ' is-hovered' : ''}`}
+                            onClick={() => { select(row.properties.kode); setShowRegionList(false) }}
+                            onMouseEnter={() => hover(row.properties.kode)}
+                            onMouseLeave={() => hover(null)}
+                            onFocus={() => hover(row.properties.kode)}
+                            onBlur={() => hover(null)}
+                          >
+                            <span className="diorama-row-dot" style={{ background: `var(${RISK_LEVELS[level].colorToken})` }} aria-hidden="true" />
+                            <span className="diorama-row-name">{row.properties.kabupaten}</span>
+                            <span className="diorama-row-level">{RISK_LEVELS[level].label}</span>
+                            <span className="diorama-row-value">{Math.round(row.properties.hotspot_72h ?? 0)} titik</span>
+                            <span className="diorama-row-bar" aria-hidden="true"><i style={{ width: `${coverage}%`, background: `var(${RISK_LEVELS[level].colorToken})` }} /></span>
+                          </button>
+                        </li>
+                      )
+                    })}
+                  </ol>
+                )}
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="diorama-list-head">
+                <div>
+                  <p className="eyebrow">REKOMENDASI</p>
+                  <span className="diorama-list-caption">{selectedRow ? `${selectedRow.properties.kabupaten} · ${RISK_LEVELS[(selectedRiskLevel ?? 1) as RiskLevel].label}` : 'Pilih kabupaten pada peta untuk melihat saran.'}</span>
+                </div>
+                <span className="risk-guidance-source">Rule-based</span>
+              </div>
+              {selectedRow ? (
+                <div className={`risk-guidance-panel risk-guidance-${selectedRiskLevel ?? 1}`}>
+                  <h3>Langkah yang disarankan</h3>
+                  <ul>{recommendations.map((recommendation) => <li key={recommendation}>{recommendation}</li>)}</ul>
+                  <p>Panduan awal, sesuaikan dengan arahan petugas setempat.</p>
+                  <p>Hotspot adalah deteksi satelit, bukan konfirmasi kebakaran.</p>
+                </div>
+              ) : (
+                <p className="diorama-empty">Pilih kabupaten pada peta untuk melihat rekomendasi sesuai tingkat risikonya.</p>
+              )}
+              <button type="button" className="diorama-show-regions" onClick={() => setShowRegionList(true)}>Lihat daftar kabupaten</button>
+            </>
+          )}
         </aside>
       </div>
     </section>
