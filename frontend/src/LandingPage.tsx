@@ -164,8 +164,8 @@ export function LandingPage() {
       <section className="lp-hero" aria-labelledby="judul-utama">
           <div className="lp-hero-copy">
             <p className="lp-eyebrow">Klasifikasi risiko wilayah</p>
-            <h1 className="lp-h1" id="judul-utama">Ketahui kabupaten/kota yang perlu diperhatikan lebih dulu</h1>
-            <p className="lp-sub">Sistem membaca pola hotspot, cuaca, dan kondisi lahan dari 2012 sampai 2026 untuk mengelompokkan status risiko wilayah pada horizon yang dipilih.</p>
+            <h1 className="lp-h1" id="judul-utama">Lihat wilayah yang perlu <span>siaga lebih dulu.</span></h1>
+            <p className="lp-sub">Peta merangkum klasifikasi risiko munculnya hotspot per wilayah. Pilih periode untuk melihat perubahan kondisi.</p>
             <div className="lp-actions">
               <a className="lp-btn lp-btn-primary" href="/peta">Buka peta wilayah</a>
               <a className="lp-btn lp-btn-secondary" href="#cara-kerja">Lihat cara kerja</a>
@@ -173,8 +173,9 @@ export function LandingPage() {
             <p className="lp-hero-note">Status 0 sampai 3 menunjukkan tingkat risiko wilayah. Hotspot adalah deteksi satelit, bukan konfirmasi kebakaran.</p>
           </div>
 
-          <div className="lp-hero-card">
+          <div className="lp-hero-card lp-motion-card">
             <div className="lp-card-top">
+              <div className="lp-map-heading"><p className="lp-eyebrow">PETA RISIKO WILAYAH</p><span>{HORIZONS.find((item) => item.key === horizon)?.label}</span></div>
               <div className="lp-seg" role="group" aria-label="Periode pratinjau">
                 {HORIZONS.map((item) => (
                   <button key={item.key} type="button" aria-pressed={horizon === item.key} onClick={() => setHorizon(item.key)}>
