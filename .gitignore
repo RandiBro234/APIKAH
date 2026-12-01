@@ -142,18 +142,28 @@ dataset_apikah/training_iklim/
 !MAKALAH_PANGANMAP.md
 
 # ----------------------------------------------------------------------------
-# 9. Eksperimen modeling ordinal
+# 9. Eksperimen modeling ordinal (diarsipkan di luar repo)
 # ----------------------------------------------------------------------------
-# README tetap dilacak; aturan *.md di atas mengabaikannya.
-!modeling/ordinal/README.md
-modeling/ordinal/results/
-modeling/ordinal/artifacts/
+modeling/ordinal/
+
+# ----------------------------------------------------------------------------
+# 9b. Run notebook modeling
+# ----------------------------------------------------------------------------
+# Hanya artefak XGBoost dari run yang dipakai bersama yang dilacak. Run lain,
+# checkpoint PyTorch, dan berkas hasil latihan dibuat ulang saat training.
+modeling/notebook_runs/run-*/
+!modeling/notebook_runs/run-20261201-101134-ea9ee5/
+modeling/notebook_runs/run-20261201-101134-ea9ee5/*
+!modeling/notebook_runs/run-20261201-101134-ea9ee5/xgboost_*.json
+!modeling/notebook_runs/run-20261201-101134-ea9ee5/artifacts/
+modeling/notebook_runs/run-20261201-101134-ea9ee5/artifacts/*
+!modeling/notebook_runs/run-20261201-101134-ea9ee5/artifacts/xgboost_*
 
 # ----------------------------------------------------------------------------
 # 10. Dataset turunan dan laporan audit
 # ----------------------------------------------------------------------------
 # Dataset kelas ordinal dibagikan lewat arsip, bukan Git.
-/data/features_processed/modeling_multihorizon_classes/
+/data/features_processed/modeling_multihorizon*/
 # Ringkasan audit grid dilacak; tabel CSV detail dibuat ulang oleh
 # tools/audit_grid_coverage.py.
 reports/*.csv
