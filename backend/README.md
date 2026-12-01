@@ -18,7 +18,9 @@ backend/
   contracts/
     feature_contract.json   # kontrak fitur, grid, target, anti-bocor
     api_contract.md         # kontrak endpoint
-  migrations/001_init.sql   # skema Postgres/Supabase
+  alembic.ini               # konfigurasi migrasi
+  alembic/                  # env dan versi migrasi
+  migrations/001_init.sql   # baseline SQL (referensi lama)
   pipeline/run_daily.py     # skeleton pipeline harian (dry-run)
   tests/test_contract.py    # tes kontrak (stdlib)
   Dockerfile
@@ -36,6 +38,19 @@ uvicorn app.main:app --reload
 ```
 
 Tanpa `DATABASE_URL`, endpoint `/health` tetap hidup; endpoint data mengembalikan `503`.
+
+## Migrasi database
+
+Gunakan Alembic untuk membuat skema:
+
+```powershell
+cd backend
+$env:DATABASE_URL = "postgresql+psycopg://..."
+alembic upgrade head
+```
+
+Untuk Supabase, gunakan session mode port `5432` saat migrasi dan transaction
+pooler port `6543` untuk API.
 
 ## Endpoint
 
@@ -61,16 +76,13 @@ python backend/pipeline/run_daily.py --dry-run
 
 | Variabel | Wajib | Keterangan |
 |---|---|---|
-| `DATABASE_URL` | untuk endpoint data | Postgres/Supabase |
-| `SUPABASE_URL` | belum dipakai | disiapkan untuk Storage |
-| `SUPABASE_SERVICE_KEY` | belum dipakai | jangan diekspos ke klien |
-| `R2_PUBLIC_BASE_URL` | belum dipakai | arsip GeoJSON/Parquet |
+| `DATABASE_URL` | untuk endpoint data | Postgres/Supabase; API memakai pooler port `6543` |
 | `CORS_ORIGINS` | tidak | default `http://localhost:5173` |
-| `STALE_AFTER_HOURS` | tidak | default `24` |
+| `STALE_AFTER_HOURS` | tidak | default `24`; produksi disarankan `30` |
 
 ## Deploy
 
-- API: Render free web service, `render.yaml`.
+- API: Render free web service Docker, `render.yaml`.
 - Pipeline harian: `.github/workflows/daily.yml` (saat ini dry-run).
-- Database: Supabase Postgres, jalankan `migrations/001_init.sql`.
+- Database: Supabase Postgres; jalankan `alembic upgrade head`.
 - Arsip: Cloudflare R2.

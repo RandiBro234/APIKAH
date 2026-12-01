@@ -4,17 +4,14 @@ services:
     runtime: docker
     plan: free
     region: singapore
+    dockerContext: ./backend
+    dockerfilePath: ./backend/Dockerfile
     healthCheckPath: /health
+    autoDeploy: true
     envVars:
       - key: DATABASE_URL
-        sync: false
-      - key: SUPABASE_URL
-        sync: false
-      - key: SUPABASE_SERVICE_KEY
-        sync: false
-      - key: R2_PUBLIC_BASE_URL
         sync: false
       - key: CORS_ORIGINS
         sync: false
       - key: STALE_AFTER_HOURS
-        value: "24"
+        value: "30"

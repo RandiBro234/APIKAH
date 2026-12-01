@@ -65,7 +65,7 @@ Nama domain final masih placeholder dan tidak menghambat deploy awal.
 ### 3.1 Yang sudah ada
 
 - Skeleton FastAPI di `backend/app/`.
-- Skema awal Postgres di `backend/migrations/001_init.sql`.
+- Skema Postgres baseline di `backend/alembic/versions/0001_initial.py`.
 - Kontrak API di `backend/contracts/api_contract.md`.
 - Kontrak fitur lama di `backend/contracts/feature_contract.json` (40 fitur).
 - Pipeline harian masih dry-run di `backend/pipeline/run_daily.py`.
@@ -291,13 +291,18 @@ create_engine(
 
 ### 6.2 Migrasi dengan Alembic
 
-Tambahkan:
+Scaffold yang sudah tersedia:
 
 ```text
 backend/alembic.ini
 backend/alembic/env.py
 backend/alembic/script.py.mako
 backend/alembic/versions/0001_initial.py
+```
+
+Migrasi lanjutan yang belum ada:
+
+```text
 backend/alembic/versions/0002_operational_fields.py
 backend/alembic/versions/0003_regions.py
 backend/alembic/versions/0004_cell_features_latest.py
@@ -604,9 +609,9 @@ Pertahankan jadwal ini. Tambahkan `workflow_dispatch` untuk uji manual dan `conc
 
 ## 9. Deploy API ke Render
 
-### 9.1 Perbaikan `render.yaml`
+### 9.1 `render.yaml`
 
-Target:
+Status: sudah diperbaiki.
 
 ```yaml
 services:
@@ -624,31 +629,23 @@ services:
         sync: false
       - key: CORS_ORIGINS
         sync: false
-      - key: CORS_ORIGIN_REGEX
-        sync: false
       - key: STALE_AFTER_HOURS
         value: "30"
-      - key: ENVIRONMENT
-        value: production
-      - key: LOG_LEVEL
-        value: INFO
 ```
 
 Catatan:
 
 - Verifikasi `dockerContext` dan `dockerfilePath` di dashboard Render.
-- `SUPABASE_URL` dan `SUPABASE_SERVICE_KEY` tidak dipakai API saat ini. Hapus dari Render untuk mengurangi rahasia yang tidak perlu.
-- `R2_PUBLIC_BASE_URL` hanya diperlukan jika API menyajikan URL arsip publik.
+- `SUPABASE_URL` dan `SUPABASE_SERVICE_KEY` tidak dipakai API saat ini dan sudah dihapus dari Blueprint.
+- `R2_PUBLIC_BASE_URL` tidak dipakai API dan sudah dihapus dari Blueprint.
 
-### 9.2 Perbaikan koneksi database
+### 9.2 Koneksi database
 
-`backend/app/core/db.py` perlu:
+Status: sudah diperbaiki di `backend/app/core/db.py`.
 
 - `pool_pre_ping=True`.
-- `pool_size=5`, `max_overflow=5`, `pool_recycle=300`.
+- `pool_size=5`, `max_overflow=5`, `pool_recycle=300`, `pool_timeout=30`.
 - `connect_args={"prepare_threshold": None}` untuk pooler transaction mode.
-- Timeout koneksi yang jelas.
-- Log koneksi tanpa mencetak password.
 
 ### 9.3 Perbaikan API
 
@@ -683,7 +680,7 @@ Catatan:
 - `/v1/regions` mengembalikan `region_code` dan `region_name`.
 - `/v1/hotspots?hours=72` mengembalikan Point dengan `time_local` WIB.
 - `/v1/history` tetap `501` sampai pembaca R2 siap.
-- Aktifkan GZip.
+- GZip sudah aktif.
 - Aktifkan ETag dan `Cache-Control` untuk risk.
 - CORS hanya GET, origin frontend, `max_age=600`.
 
@@ -693,10 +690,12 @@ Produksi:
 
 ```text
 CORS_ORIGINS=https://apikah.vercel.app
-CORS_ORIGIN_REGEX=^https://apikah-[a-z0-9-]+\.vercel\.app$
 ```
 
 Tambahkan domain kustom jika ada. Jangan memakai `*` untuk produksi.
+`CORS_ORIGIN_REGEX` belum dibaca oleh kode saat ini; jangan set variabel itu
+sampai dukungannya ditambahkan. Untuk preview Vercel, gunakan domain produksi
+atau tambahkan origin preview secara eksplisit.
 
 ### 9.5 Langkah deploy
 
@@ -1034,6 +1033,8 @@ where run_id = '<run_id>';
 - `backend/app/models/tables.py`
 - `backend/app/repositories/queries.py`
 - `backend/app/api/routes/`
+- `backend/alembic.ini`
+- `backend/alembic/versions/0001_initial.py`
 - `backend/migrations/001_init.sql`
 - `backend/pipeline/run_daily.py`
 - `backend/contracts/feature_contract.json`
