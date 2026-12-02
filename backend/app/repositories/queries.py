@@ -12,6 +12,7 @@ from ..models.tables import (
     MetricsDaily,
     ModelRun,
     PredictionLatest,
+    RegionalPrediction,
     RegionDaily,
 )
 
@@ -20,6 +21,16 @@ def latest_successful_run(db: Session) -> ModelRun | None:
     stmt = (
         select(ModelRun)
         .where(ModelRun.status == "success")
+        .order_by(ModelRun.generated_at.desc())
+        .limit(1)
+    )
+    return db.scalars(stmt).first()
+
+
+def latest_operational_run(db: Session) -> ModelRun | None:
+    stmt = (
+        select(ModelRun)
+        .where(ModelRun.status == "success", ModelRun.metrics["is_historical"].as_boolean().is_(False))
         .order_by(ModelRun.generated_at.desc())
         .limit(1)
     )
@@ -41,6 +52,22 @@ def predictions_for_horizon(
         stmt = stmt.where(PredictionLatest.province == province)
     if min_level is not None:
         stmt = stmt.where(PredictionLatest.level >= min_level)
+    return list(db.scalars(stmt))
+
+
+def regional_predictions(
+    db: Session,
+    run_id: str,
+    horizon: str,
+    region_code: str | None = None,
+) -> list[RegionalPrediction]:
+    stmt = select(RegionalPrediction).where(
+        RegionalPrediction.run_id == run_id,
+        RegionalPrediction.horizon == horizon,
+    )
+    if region_code:
+        stmt = stmt.where(RegionalPrediction.region_code == region_code)
+    stmt = stmt.order_by(RegionalPrediction.region_name)
     return list(db.scalars(stmt))
 
 

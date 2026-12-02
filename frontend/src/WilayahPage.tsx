@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { loadMapData, type ProvinceFeature } from './lib/map-data'
 import { RISK_LEVELS } from './lib/risk'
+import { normalizeName } from './lib/slug'
 import type { KabupatenProperties } from './types/geojson'
 
 type ProvinceSortKey = 'level' | 'score' | 'very_high_count' | 'high_count' | 'risk_area_ha'
@@ -43,6 +44,7 @@ export function WilayahPage() {
   const [provinces, setProvinces] = useState<ProvinceFeature[] | null>(null)
   const [kabupaten, setKabupaten] = useState<KabupatenProperties[] | null>(null)
   const [kabupatenIsMock, setKabupatenIsMock] = useState(false)
+  const [historicalAsOf, setHistoricalAsOf] = useState<string | null>(null)
   const [error, setError] = useState(false)
 
   const [provinceSortKey, setProvinceSortKey] = useState<ProvinceSortKey>('level')
@@ -57,7 +59,8 @@ export function WilayahPage() {
         if (cancelled) return
         setProvinces(data.provinces.features)
         setKabupaten(data.kabupaten.features.map((feature) => feature.properties))
-        setKabupatenIsMock(data.kabupatenMeta.isMock)
+        setKabupatenIsMock(data.kabupatenMeta.isMock || Boolean(data.meta.is_historical))
+        setHistoricalAsOf(data.meta.data_as_of ?? null)
       })
       .catch(() => { if (!cancelled) setError(true) })
     return () => { cancelled = true }
@@ -67,7 +70,11 @@ export function WilayahPage() {
     if (!provinces) return []
     return [...provinces]
       .filter((province) => province.properties.has_data)
-      .sort((a, b) => provinceSortValue(b, provinceSortKey) - provinceSortValue(a, provinceSortKey))
+      .sort((a, b) =>
+        provinceSortValue(b, provinceSortKey) - provinceSortValue(a, provinceSortKey) ||
+        (b.properties.score ?? 0) - (a.properties.score ?? 0) ||
+        a.properties.province.localeCompare(b.properties.province, 'id'),
+      )
   }, [provinces, provinceSortKey])
 
   const maxProvinceArea = useMemo(
@@ -77,8 +84,9 @@ export function WilayahPage() {
 
   const rankedKabupaten = useMemo(() => {
     if (!kabupaten || !activeProvince) return []
+    const target = normalizeName(activeProvince)
     return kabupaten
-      .filter((row) => row.provinsi === activeProvince && row.has_data)
+      .filter((row) => normalizeName(row.provinsi) === target && row.has_data)
       .sort((a, b) => kabupatenSortValue(b, kabupatenSortKey) - kabupatenSortValue(a, kabupatenSortKey))
   }, [kabupaten, activeProvince, kabupatenSortKey])
 
@@ -92,7 +100,8 @@ export function WilayahPage() {
     if (!kabupaten) return map
     for (const row of kabupaten) {
       if (!row.has_data) continue
-      map.set(row.provinsi, (map.get(row.provinsi) ?? 0) + 1)
+      const key = normalizeName(row.provinsi)
+      map.set(key, (map.get(key) ?? 0) + 1)
     }
     return map
   }, [kabupaten])
@@ -119,7 +128,7 @@ export function WilayahPage() {
           <a className="nav-tab" href="/peringatan">Peringatan</a>
           <a className="nav-tab" href="/riwayat">Riwayat</a>
         </nav>
-        <span className="sample-label method-sample">Data contoh</span>
+        {historicalAsOf && <span className="sample-label method-sample">DATA HISTORIS · {historicalAsOf}</span>}
       </header>
 
       <section className="wilayah-body" aria-label="Peringkat wilayah berisiko karhutla">
@@ -129,12 +138,12 @@ export function WilayahPage() {
             <h1>
               {showingKabupaten
                 ? <>Kabupaten/kota prioritas — {activeProvince}</>
-                : 'Prioritas wilayah 24 jam ke depan'}
+                : historicalAsOf ? `Risiko grid per provinsi · ${historicalAsOf}` : 'Prioritas wilayah 24 jam ke depan'}
             </h1>
             <p className="wilayah-sub">
               {showingKabupaten
                 ? 'Daftar peringkat kabupaten/kota di provinsi ini. Risiko tingkat kabupaten adalah agregasi sel 0,25°, bukan prediksi resolusi lebih halus.'
-                : 'Daftar alternatif peta (F8). Diurutkan dari risiko tertinggi untuk membantu penentuan prioritas koordinasi.'}
+                : historicalAsOf ? 'Risiko tingkat provinsi dan kabupaten/kota diagregasi dari grid historis 0,25°; bukan kondisi terkini.' : 'Daftar alternatif peta (F8). Diurutkan dari risiko tertinggi untuk membantu penentuan prioritas koordinasi.'}
             </p>
           </div>
           <label className="wilayah-sort">
@@ -150,7 +159,7 @@ export function WilayahPage() {
             <button type="button" className="wilayah-back" onClick={backToProvinces}>← Semua provinsi</button>
             {kabupatenIsMock && (
               <span className="wilayah-mock-note">
-                ANGKA KABUPATEN MASIH DATA CONTOH — belum hasil model, dipakai untuk menguji tampilan.
+                Agregasi sel grid historis 0,25° per kabupaten/kota; bukan prediksi resolusi lebih halus.
               </span>
             )}
           </div>
@@ -204,7 +213,7 @@ export function WilayahPage() {
                       </span>
                       <a
                         className="wilayah-cta"
-                        href={`/peta?kabupaten=${encodeURIComponent(row.kabupaten)}`}
+                        href={`/peta?provinsi=${encodeURIComponent(row.provinsi)}&kabupaten=${encodeURIComponent(row.kabupaten)}`}
                         aria-label={`Lihat ${row.kabupaten} di peta`}
                       >LIHAT PETA</a>
                     </li>
@@ -226,7 +235,7 @@ export function WilayahPage() {
               const level = (p.level ?? 1) as 1 | 2 | 3 | 4
               const riskAreaHa = p.risk_area_ha ?? 0
               const barWidth = maxProvinceArea > 0 ? Math.max(3, Math.round((riskAreaHa / maxProvinceArea) * 100)) : 0
-              const kabCount = kabupatenCountByProvince.get(p.province) ?? 0
+              const kabCount = kabupatenCountByProvince.get(normalizeName(p.province)) ?? 0
               return (
                 <li className="wilayah-row" key={p.shape_id}>
                   <span className="wilayah-rank" aria-hidden="true">{String(index + 1).padStart(2, '0')}</span>

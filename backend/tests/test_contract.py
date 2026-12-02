@@ -9,46 +9,12 @@ from pathlib import Path
 CONTRACT_PATH = Path(__file__).resolve().parents[1] / "contracts" / "feature_contract.json"
 
 EXPECTED_FEATURES = [
-    "t2m_mean",
-    "t2m_max",
-    "t2m_min",
-    "rh_mean",
-    "rh_min",
-    "wind_mean",
-    "wind_max",
-    "u10_mean",
-    "v10_mean",
-    "vpd_mean",
-    "vpd_max",
-    "swvl1_mean",
-    "swvl4_mean",
-    "precip_mm",
-    "ssrd_mjm2",
-    "pev_mm",
-    "fwi",
-    "dc",
-    "dmc",
-    "kbdi",
-    "bulan",
-    "hari_dalam_tahun",
-    "musim_kemarau",
-    "hujan_3h",
-    "hujan_7h",
-    "hujan_14h",
-    "hujan_30h",
-    "kering_beruntun",
-    "t2m_mean_anom",
-    "rh_mean_anom",
-    "vpd_max_anom",
-    "precip_mm_anom",
-    "spi_30",
-    "spi_90",
-    "nino34_lag1",
-    "nino34_lag2",
-    "nino34_lag3",
-    "dmi_lag1",
-    "dmi_lag2",
-    "dmi_lag3",
+    "t2m_mean", "t2m_max", "t2m_min", "rh_mean", "rh_min", "vpd_max", "wind_max", "swvl1_mean", "precip_mm",
+    "fwi", "dc", "dmc", "kbdi", "bulan", "hari_dalam_tahun", "hujan_3h", "hujan_7h", "hujan_14h", "hujan_30h",
+    "nino34_prev_month", "dmi_prev_month", "hotspot_today", "lag1", "lag2", "lag3", "lag7", "lag14", "lag30",
+    "hotspot_7d", "hotspot_30d", "neighbor_hotspot_today", "neighbor_hotspot_lag1", "neighbor_hotspot_7d", "neighbor_hotspot_30d",
+    "neighbor_high_today", "frp_max_today", "frp_log_today", "frp_lag1", "frp_lag3", "frp_lag7", "frp_max_7d", "frp_max_30d",
+    "high_today", "high_lag1", "high_lag3", "high_lag7", "high_7d", "high_30d", "high_fraction_today",
 ]
 
 
@@ -67,7 +33,7 @@ class FeatureContractTest(unittest.TestCase):
             cls.contract = json.load(handle)
 
     def test_contract_version_and_pipeline(self) -> None:
-        self.assertEqual(self.contract["contract_version"], "1.0.0")
+        self.assertEqual(self.contract["contract_version"], "2.0.0")
         self.assertEqual(self.contract["canonical_pipeline"], "hotspot_crawler")
 
     def test_feature_list_matches_expected(self) -> None:

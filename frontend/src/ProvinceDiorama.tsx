@@ -3,7 +3,7 @@ import { select as d3Select } from 'd3-selection'
 import { zoom, zoomIdentity, type ZoomBehavior, type ZoomTransform } from 'd3-zoom'
 import type { FeatureCollection, Geometry, MultiPolygon, Polygon } from 'geojson'
 import { HORIZONS, type HorizonKey } from './lib/horizons'
-import { loadKabupatenGeojson } from './lib/map-data'
+import { enrichProvinceKabupaten, loadKabupatenGeojson, type RiskMapCollection } from './lib/map-data'
 import { RISK_LEVELS, riskColor } from './lib/risk'
 import {
   WALL_LAYERS,
@@ -14,7 +14,7 @@ import {
   poleOf,
   simplifyGeometry,
 } from './lib/iso'
-import type { KabupatenProperties, ProvinceProperties, RiskLevel } from './types/geojson'
+import type { HotspotFeatureCollection, KabupatenProperties, ProvinceProperties, RiskLevel } from './types/geojson'
 
 type DioramaProperties = KabupatenProperties & {
   kabupaten: string
@@ -34,6 +34,8 @@ type HotspotMark = {
 type Props = {
   province: { properties: ProvinceProperties; geometry: Geometry }
   horizon: HorizonKey
+  risk?: RiskMapCollection
+  hotspots?: HotspotFeatureCollection
   generatedAt?: string
   closing?: boolean
   onClose: () => void
@@ -82,7 +84,7 @@ const BorderMesh = memo(function BorderMesh({ d }: { d: string }) {
   )
 })
 
-export function ProvinceDiorama({ province, horizon, generatedAt, closing = false, onClose, onHorizonChange }: Props) {
+export function ProvinceDiorama({ province, horizon, risk, hotspots, generatedAt, closing = false, onClose, onHorizonChange }: Props) {
   const mapCardRef = useRef<HTMLDivElement | null>(null)
   const svgRef = useRef<SVGSVGElement | null>(null)
   const zoomGroupRef = useRef<SVGGElement | null>(null)
@@ -164,26 +166,21 @@ export function ProvinceDiorama({ province, horizon, generatedAt, closing = fals
     return () => { cancelled = true }
   }, [province.properties.province])
 
-  const baseLevel = province.properties.level_d1 ?? province.properties.level ?? 1
-  const horizonLevel = (province.properties as Record<string, unknown>)[`level_${horizon}`] as number | undefined
-  const levelDelta = (horizonLevel ?? baseLevel) - baseLevel
-
   const displayCollection = useMemo<DioramaCollection | null>(() => {
     if (!kabupaten) return null
+    const synced = enrichProvinceKabupaten(kabupaten, risk, hotspots, horizon)
     return {
-      ...kabupaten,
-      features: kabupaten.features.map((feature) => ({
+      ...synced,
+      features: synced.features.map((feature) => ({
         ...feature,
         properties: {
           ...feature.properties,
-          display_level: feature.properties.level
-            ? clamp(feature.properties.level + levelDelta, 1, 4) as RiskLevel
-            : undefined,
+          display_level: feature.properties.level,
         },
         geometry: simplifyGeometry(dropTinyParts(feature.geometry, 0.01), 0.015),
       })),
     }
-  }, [kabupaten, levelDelta])
+  }, [kabupaten, risk, hotspots, horizon])
 
   const affectedRows = useMemo(() => {
     if (!displayCollection) return []
@@ -523,7 +520,7 @@ export function ProvinceDiorama({ province, horizon, generatedAt, closing = fals
         <button type="button" className="diorama-back" onClick={onClose}>← Peta</button>
         <div className="diorama-headline">
           <h1>{province.properties.province}</h1>
-          <span className="diorama-sample">Data contoh</span>
+          <span className="diorama-sample">{horizon === 'd0' ? 'Data historis · Sep 2026' : 'Data historis · Jun 2026'}</span>
           <div className="diorama-chips">
             <span className="diorama-chip diorama-chip-level" style={{ ['--chip' as string]: `var(${RISK_LEVELS[(maxLevel || 1) as RiskLevel].colorToken})` }}>
               <i aria-hidden="true" />{RISK_LEVELS[(maxLevel || 1) as RiskLevel].label}

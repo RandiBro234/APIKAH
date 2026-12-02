@@ -51,6 +51,22 @@ create index if not exists idx_predictions_latest_province
 create index if not exists idx_predictions_latest_target_date
     on predictions_latest (target_date);
 
+create table if not exists regional_predictions (
+    run_id              text not null references model_runs(run_id) on delete cascade,
+    horizon             text not null check (horizon in ('h1', 'h2', 'w1', 'w2', 'w3', 'w4')),
+    region_code         text not null,
+    region_name         text not null,
+    target_start_date   date not null,
+    target_end_date     date not null,
+    predicted_class     smallint not null check (predicted_class between 0 and 3),
+    created_at          timestamptz not null default now(),
+    primary key (run_id, horizon, region_code),
+    check (target_end_date >= target_start_date)
+);
+
+create index if not exists idx_regional_predictions_lookup
+    on regional_predictions (horizon, region_code, target_start_date);
+
 create table if not exists hotspots_recent (
     id              bigserial primary key,
     observed_at     timestamptz not null,

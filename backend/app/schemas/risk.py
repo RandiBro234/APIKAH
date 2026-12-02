@@ -7,6 +7,7 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 RiskLevel = Literal[1, 2, 3, 4]
+Horizon = Literal["h1", "h2", "w1", "w2", "w3", "w4"]
 
 
 class HealthResponse(BaseModel):
@@ -23,11 +24,13 @@ class MetaResponse(BaseModel):
     is_sample: bool
     status: str
     horizons: list[int]
+    is_historical: bool = False
+    data_as_of: date | None = None
 
 
 class RiskProperties(BaseModel):
     cell_id: int
-    level: RiskLevel
+    level: RiskLevel | None
     score: float = Field(ge=0.0, le=1.0)
     province: str | None
     island: str | None
@@ -35,6 +38,8 @@ class RiskProperties(BaseModel):
     peat_pct: float | None
     horizon_days: int
     target_date: date
+    data_status: Literal["operational", "historical"] = "operational"
+    data_as_of: date | None = None
 
 
 class PolygonGeometry(BaseModel):
@@ -130,3 +135,20 @@ class MetricRecord(BaseModel):
 
 class MetricsResponse(BaseModel):
     metrics: list[MetricRecord]
+
+
+class RegionalPredictionRecord(BaseModel):
+    region_code: str
+    region_name: str
+    horizon: Horizon
+    target_start_date: date
+    target_end_date: date
+    predicted_class: Literal[0, 1, 2, 3]
+    level: Literal[1, 2, 3, 4]
+
+
+class RegionalPredictionCollection(BaseModel):
+    generated_at: str
+    model_version: str
+    is_stale: bool
+    predictions: list[RegionalPredictionRecord]

@@ -151,13 +151,15 @@ class DioramaErrorBoundary extends Component<{ children: ReactNode; onReset: () 
   }
 }
 
-function MapView({ layers, dataState, layerVisibility, selectedProvince, externalHoverId, onMapReady, onSelectProvince, onHoverProvince, onSelectRiskCell, onHoverRiskCell }: {
+function MapView({ layers, dataState, layerVisibility, isActualHorizon, selectedProvince, externalHoverId, onMapReady, onRetryData, onSelectProvince, onHoverProvince, onSelectRiskCell, onHoverRiskCell }: {
   layers: MapLayers | null
   dataState: DataState
   layerVisibility: LayerVisibility
+  isActualHorizon: boolean
   selectedProvince: ProvinceHoverProperties | null
   externalHoverId: string | null
   onMapReady: (map: MapLibreMap | null) => void
+  onRetryData: () => void
   onSelectProvince: (province: SelectedProvince) => void
   onHoverProvince: (hover: ProvinceHover | null) => void
   onSelectRiskCell: (cell: SelectedRiskCell | null) => void
@@ -326,25 +328,21 @@ map.setLayoutProperty(HOTSPOT_CLUSTER_COUNT, 'visibility', 'none')
     if (!map || !layers || mapState !== 'ready') return
    installLayersRef.current(map, layers)
 paintProvinceLayers(map, layerVisibility.risk, layerVisibility.satellite)
+     const showHotspots = isActualHorizon && layerVisibility.hotspots && layers.hotspots.features.length > 0
      const setVisibility = (id: string, visible: boolean) => { if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', visible ? 'visible' : 'none') }
       setVisibility(SATELLITE_LAYER, layerVisibility.satellite)
-      if (map.getLayer(INDONESIA_LAND)) map.setPaintProperty(INDONESIA_LAND, 'fill-opacity', layerVisibility.satellite ? 0 : 1)
       if (map.getLayer(INDONESIA_LAND)) map.setPaintProperty(INDONESIA_LAND, 'fill-opacity', layerVisibility.satellite ? 0 : 1)
       if (map.getLayer(PROVINCE_FILL)) map.setPaintProperty(PROVINCE_FILL, 'fill-opacity', layerVisibility.risk ? (layerVisibility.satellite ? 0.5 : 0.9) : 0)
       if (map.getLayer(PROVINCE_EXTRUDE)) map.setPaintProperty(PROVINCE_EXTRUDE, 'fill-extrusion-opacity', layerVisibility.risk ? (layerVisibility.satellite ? 0.35 : 0.85) : 0)
       setVisibility(PROVINCE_FILL, layerVisibility.risk)
       setVisibility(PROVINCE_EXTRUDE, layerVisibility.risk)
-      setVisibility(RISK_FILL, false)
-      setVisibility(RISK_LINE, false)
-     setVisibility(HOTSPOT_CLUSTER, layerVisibility.hotspots)
-setVisibility(HOTSPOT_CLUSTER_COUNT, layerVisibility.hotspots)
-      setVisibility(HOTSPOT_DENSITY_PULSE, layerVisibility.hotspots)
-      setVisibility(HOTSPOT_CIRCLE, layerVisibility.hotspots)
-    const provinceSource = map.getSource(PROVINCE_SOURCE) as GeoJSONSource | undefined
-    const hotspotSource = map.getSource(HOTSPOT_SOURCE) as GeoJSONSource | undefined
-    if (provinceSource) provinceSource.setData(layers.provinces)
-    if (hotspotSource) hotspotSource.setData(layers.hotspots)
-   }, [layers, mapState, layerVisibility])
+       setVisibility(RISK_FILL, layerVisibility.risk && map.getZoom() >= 5)
+       setVisibility(RISK_LINE, false)
+     setVisibility(HOTSPOT_CLUSTER, showHotspots)
+setVisibility(HOTSPOT_CLUSTER_COUNT, showHotspots)
+      setVisibility(HOTSPOT_DENSITY_PULSE, showHotspots)
+      setVisibility(HOTSPOT_CIRCLE, showHotspots)
+   }, [layers, mapState, layerVisibility, isActualHorizon])
 
    useEffect(() => {
      const map = mapRef.current
@@ -355,7 +353,7 @@ setVisibility(HOTSPOT_CLUSTER_COUNT, layerVisibility.hotspots)
     let frame = 0
     const update = () => {
       frame = 0
-      if (!map.getLayer(HOTSPOT_CIRCLE) || !layerVisibility.hotspots) {
+      if (!map.getLayer(HOTSPOT_CIRCLE) || !isActualHorizon || !layerVisibility.hotspots) {
         setHotspotPulses([])
         return
       }
@@ -381,7 +379,7 @@ const pulses = map.queryRenderedFeatures({ layers: [HOTSPOT_DENSITY_PULSE] })
       map.off('zoom', schedule)
       map.off('idle', schedule)
     }
-  }, [layers, mapState, layerVisibility.hotspots])
+  }, [layers, mapState, layerVisibility.hotspots, isActualHorizon])
 
    useEffect(() => {
     const map = mapRef.current
@@ -407,6 +405,22 @@ const pulses = map.queryRenderedFeatures({ layers: [HOTSPOT_DENSITY_PULSE] })
     }
 
     const handleMove = (event: MapMouseEvent) => {
+      if (!layerVisibilityRef.current.risk) {
+        onHoverRiskCell(null)
+        const feature = provinceAt(event)
+        if (!feature) {
+          map.getCanvas().style.cursor = ''
+          setHover(null)
+          onHoverProvince(null)
+          return
+        }
+        const properties = feature.properties as ProvinceHoverProperties | null
+        if (!properties || typeof properties.province !== 'string') return
+        map.getCanvas().style.cursor = 'pointer'
+        setHover(properties.shape_id ?? null)
+        onHoverProvince({ properties, point: [event.point.x, event.point.y] })
+        return
+      }
       const riskFeature = riskAt(event)
       const riskProperties = riskFeature?.properties as RiskProperties | undefined
       onHoverRiskCell(riskProperties?.cell_id ? { properties: riskProperties, point: [event.point.x, event.point.y] } : null)
@@ -425,8 +439,12 @@ const pulses = map.queryRenderedFeatures({ layers: [HOTSPOT_DENSITY_PULSE] })
       onHoverProvince({ properties, point: [event.point.x, event.point.y] })
     }
 
+    const updateRiskVisibility = () => {
+      if (map.getLayer(RISK_FILL)) map.setLayoutProperty(RISK_FILL, 'visibility', layerVisibilityRef.current.risk && map.getZoom() >= 5 ? 'visible' : 'none')
+    }
+    map.on('zoomend', updateRiskVisibility)
     const handleClick = (event: MapMouseEvent) => {
-      const riskFeature = riskAt(event)
+      const riskFeature = layerVisibilityRef.current.risk ? riskAt(event) : undefined
       const riskProperties = riskFeature?.properties as RiskProperties | undefined
       if (riskProperties?.cell_id) {
         onSelectRiskCell({ properties: riskProperties, point: [event.point.x, event.point.y] })
@@ -452,6 +470,7 @@ const pulses = map.queryRenderedFeatures({ layers: [HOTSPOT_DENSITY_PULSE] })
     canvas.addEventListener('mouseleave', handleLeave)
     return () => {
       map.off('mousemove', handleMove)
+      map.off('zoomend', updateRiskVisibility)
       map.off('click', handleClick)
       canvas.removeEventListener('mouseleave', handleLeave)
       canvas.style.cursor = ''
@@ -490,7 +509,7 @@ const pulses = map.queryRenderedFeatures({ layers: [HOTSPOT_DENSITY_PULSE] })
         </div>
       )}
       {mapState === 'ready' && dataState === 'error' && (
-        <div className="map-state" role="alert"><div className="map-error"><span className="mono-label">DATA PETA GAGAL DIMUAT.</span><button className="retry-button" type="button" onClick={() => setAttempt((value) => value + 1)}>COBA LAGI</button></div></div>
+        <div className="map-state" role="alert"><div className="map-error"><span className="mono-label">API TIDAK TERSEDIA. GEOMETRI TAMPIL TANPA DATA RISIKO.</span><button className="retry-button" type="button" onClick={onRetryData}>COBA LAGI</button></div></div>
       )}
       {mapState === 'ready' && dataState === 'loading' && <div className="map-data-loading" role="status">MEMUAT DATA PETA...</div>}
     </div>
@@ -504,7 +523,7 @@ function App() {
   const isPeringatanPage = currentPath === '/peringatan'
   const isLandingPage = currentPath === '/'
   const isMapPage = currentPath === '/peta'
-  const [horizon, setHorizon] = useState<HorizonKey>('d1')
+  const [horizon, setHorizon] = useState<HorizonKey>('d0')
   const [layerVisibility, setLayerVisibility] = useState<LayerVisibility>({ satellite: true, risk: true, hotspots: true })
   const [hoverProvince, setHoverProvince] = useState<ProvinceHover | null>(null)
   const [hoverRiskCell, setHoverRiskCell] = useState<SelectedRiskCell | null>(null)
@@ -516,6 +535,7 @@ function App() {
   const [layers, setLayers] = useState<MapLayers | null>(null)
   const [meta, setMeta] = useState<DataMeta | null>(null)
   const [dataState, setDataState] = useState<DataState>('loading')
+  const [dataAttempt, setDataAttempt] = useState(0)
   const [staleHours, setStaleHours] = useState<number | null>(null)
   const mapInstanceRef = useRef<MapLibreMap | null>(null)
   const [legendOpen, setLegendOpen] = useState(false)
@@ -560,11 +580,16 @@ function App() {
   const handleHoverRiskCell = useCallback((cell: SelectedRiskCell | null) => setHoverRiskCell(cell), [])
   const handleSelectRiskCell = useCallback((cell: SelectedRiskCell | null) => { setSelectedRiskCell(cell); setSelectedProvince(null); window.history.replaceState({}, '', '/peta') }, [])
   const handleMapReady = useCallback((map: MapLibreMap | null) => { mapInstanceRef.current = map }, [])
+  const handleRetryData = useCallback(() => { setDataAttempt((value) => value + 1) }, [])
   const topProvinces = useMemo(() => {
     if (!layers) return []
     return layers.provinces.features
       .filter((feature) => feature.properties.has_data && feature.properties.level)
-      .sort((a, b) => (b.properties.level ?? 0) - (a.properties.level ?? 0) || (b.properties.hotspot_72h ?? 0) - (a.properties.hotspot_72h ?? 0))
+      .sort((a, b) =>
+        (b.properties.level ?? 0) - (a.properties.level ?? 0) ||
+        (b.properties.hotspot_72h ?? 0) - (a.properties.hotspot_72h ?? 0) ||
+        (b.properties.score ?? 0) - (a.properties.score ?? 0),
+      )
       .slice(0, 5)
   }, [layers])
   const handleTop5Hover = useCallback((feature: ProvinceFeature | null) => {
@@ -580,21 +605,39 @@ function App() {
   }, [isLandingPage])
 
   useEffect(() => {
+    if (!isMapPage) return
     let cancelled = false
-    window.setTimeout(() => setDataState('loading'), 0)
-    void loadMapBaseData(horizon).then((data) => {
+    window.setTimeout(() => {
+      if (!cancelled) setDataState('loading')
+    }, 0)
+    const dataRequest = Promise.race([
+      loadMapBaseData(horizon),
+      new Promise<never>((_, reject) => window.setTimeout(() => reject(new Error('API timeout')), 15000)),
+    ])
+    void Promise.allSettled([dataRequest, fetch('/data/provinsi.geojson').then((response) => {
+      if (!response.ok) throw new Error('Geometri provinsi gagal dimuat')
+      return response.json() as Promise<ProvinceFeatureCollection>
+    })]).then(([dataResult, geometryResult]) => {
       if (cancelled) return
-       setLayers({ risk: data.risk, hotspots: data.hotspots, provinces: data.provinces, kabupatenIndex: data.kabupatenIndex })
-      setMeta(data.meta)
-      setDataState('ready')
-    }).catch(() => {
-      if (cancelled) return
-      setLayers(null)
-      setMeta(null)
-      setDataState('error')
+      const provinces = geometryResult.status === 'fulfilled' ? geometryResult.value : null
+      if (!provinces) {
+        setLayers(null)
+        setDataState('error')
+        return
+      }
+      if (dataResult.status === 'fulfilled') {
+        const data = dataResult.value
+        setLayers({ risk: data.risk, hotspots: data.hotspots, provinces: data.provinces, kabupatenIndex: data.kabupatenIndex })
+        setMeta(data.meta)
+        setDataState('ready')
+      } else {
+        setLayers({ risk: { type: 'FeatureCollection', features: [] }, hotspots: { type: 'FeatureCollection', features: [] }, provinces, kabupatenIndex: [] })
+        setMeta(null)
+        setDataState('error')
+      }
     })
     return () => { cancelled = true }
-  }, [horizon])
+  }, [horizon, isMapPage, dataAttempt])
 
   useEffect(() => {
     if (!isMapPage || !layers) return
@@ -664,9 +707,10 @@ function App() {
       const kabupaten = layers.kabupatenIndex.find(
         (row) => row.kabupaten.toLocaleLowerCase('id') === targetKabupaten.toLocaleLowerCase('id'),
       )
-      if (!kabupaten) return
+      const fallbackProvince = kabupaten?.provinsi ?? targetProvinsi
+      if (!fallbackProvince) return
       const province = layers.provinces.features.find(
-        (feature) => normalizeName(feature.properties.province) === normalizeName(kabupaten.provinsi),
+        (feature) => normalizeName(feature.properties.province) === normalizeName(fallbackProvince),
       )
       if (!province) return
       extend(province.geometry.coordinates)
@@ -731,8 +775,7 @@ function App() {
           <a className="nav-tab" href="/">Beranda</a><a className="nav-tab nav-active" href="/peta" aria-current="page">Peta</a><a className="nav-tab" href="/wilayah">Wilayah</a><a className="nav-tab" href="/peringatan">Peringatan</a><a className="nav-tab" href="/riwayat">Riwayat</a>
         </nav>
         <div className="topbar-right">
-          {meta?.is_sample && <span className="sample-tag header-sample">Data contoh</span>}
-          <div className={`data-status${meta && staleHours !== null && !meta.is_sample && staleHours > meta.stale_after_hours ? ' is-stale' : ''}`} title={meta && staleHours !== null && staleHours > meta.stale_after_hours && !meta.is_sample ? `Pembaruan terakhir ${staleHours} jam lalu` : undefined}><span className="status-dot" aria-hidden="true" />{meta && staleHours !== null ? (meta.is_sample ? `DIPERBARUI ${new Date(meta.generated_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jakarta' })} WIB` : (staleHours > meta.stale_after_hours ? `DATA BASI · ${staleHours} JAM` : `DIPERBARUI ${new Date(meta.generated_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jakarta' })} WIB`)) : 'MEMUAT STATUS DATA'}</div>
+          <div className={`data-status${meta && staleHours !== null && !meta.is_sample && staleHours > meta.stale_after_hours ? ' is-stale' : ''}`} title={meta && staleHours !== null && staleHours > meta.stale_after_hours && !meta.is_sample ? `Pembaruan terakhir ${staleHours} jam lalu` : undefined}><span className="status-dot" aria-hidden="true" />{meta?.is_sample ? `DATA HISTORIS · ${horizon === 'd0' ? 'SEPTEMBER 2026' : (meta.data_as_of ?? 'SEPTEMBER 2026')}` : meta && staleHours !== null ? (staleHours > meta.stale_after_hours ? `DATA BASI · ${staleHours} JAM` : `DIPERBARUI ${new Date(meta.generated_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jakarta' })} WIB`) : 'MEMUAT STATUS DATA'}</div>
         </div>
       </header>
 
@@ -742,9 +785,11 @@ function App() {
             layers={layers}
             dataState={dataState}
             layerVisibility={layerVisibility}
+            isActualHorizon={horizon === 'd0'}
             selectedProvince={selectedProvince?.properties ?? null}
            externalHoverId={top5HoverId}
            onMapReady={handleMapReady}
+           onRetryData={handleRetryData}
            onSelectProvince={handleSelectProvince}
            onHoverProvince={handleHoverProvince}
            onSelectRiskCell={handleSelectRiskCell}
@@ -785,21 +830,21 @@ function App() {
             <div className="legend-popover-wrap" ref={legendRef}>
               <button className="legend-trigger" type="button" aria-expanded={legendOpen} aria-haspopup="true" onClick={() => setLegendOpen((open) => !open)}>LEGENDA</button>
               {legendOpen && <aside className="legend-popover" aria-label="Legenda risiko">
-                <RiskLegend showHotspot />
+                <RiskLegend showHotspot={horizon === 'd0'} />
               </aside>}
             </div>
           </div>}
-           {!selectedProvince && selectedRiskCell && <div className="map-tooltip province-tooltip" style={{ left: Math.max(8, Math.min(selectedRiskCell.point[0] + 12, window.innerWidth - 248)), top: Math.max(8, Math.min(selectedRiskCell.point[1] + 12, window.innerHeight - 176)) }} role="status"><div className="tooltip-head"><strong>Grid {selectedRiskCell.properties.cell_id}</strong><span className={`level-chip risk-level-${selectedRiskCell.properties.level} tooltip-badge`}>{riskLevelName(selectedRiskCell.properties.level)}</span></div><span>PELUANG {Math.round((selectedRiskCell.properties.probability ?? selectedRiskCell.properties.score) * 100)}%</span>{selectedRiskCell.properties.prediction_date && <span>TANGGAL {selectedRiskCell.properties.prediction_date}</span>}<span>{selectedRiskCell.properties.province}</span>{selectedRiskCell.properties.drivers.length > 0 && <span>{selectedRiskCell.properties.drivers[0]}</span>}</div>}
-           {!selectedProvince && hoverRiskCell && <div className="map-tooltip province-tooltip" style={{ left: Math.max(8, Math.min(hoverRiskCell.point[0] + 12, window.innerWidth - 248)), top: Math.max(8, Math.min(hoverRiskCell.point[1] + 12, window.innerHeight - 176)) }} role="status"><div className="tooltip-head"><strong>Grid {hoverRiskCell.properties.cell_id}</strong><span className={`level-chip risk-level-${hoverRiskCell.properties.level} tooltip-badge`}><span className="level-bars" aria-hidden="true">{[1, 2, 3, 4].map((bar) => <i key={bar} className={bar <= hoverRiskCell.properties.level ? 'filled' : ''} />)}</span>{riskLevelName(hoverRiskCell.properties.level)}</span></div><span>PELUANG {Math.round((hoverRiskCell.properties.probability ?? hoverRiskCell.properties.score) * 100)}%</span><span>{hoverRiskCell.properties.province}</span>{hoverRiskCell.properties.prediction_date && <span>TANGGAL {hoverRiskCell.properties.prediction_date}</span>}</div>}
+           {!selectedProvince && selectedRiskCell && <div className="map-tooltip province-tooltip" style={{ left: Math.max(8, Math.min(selectedRiskCell.point[0] + 12, window.innerWidth - 248)), top: Math.max(8, Math.min(selectedRiskCell.point[1] + 12, window.innerHeight - 176)) }} role="status"><div className="tooltip-head"><strong>Grid {selectedRiskCell.properties.cell_id}</strong><span className={`level-chip risk-level-${selectedRiskCell.properties.level ?? 1} tooltip-badge`}>{riskLevelName(selectedRiskCell.properties.level ?? 1)}</span></div><span>PELUANG {Math.round((selectedRiskCell.properties.probability ?? selectedRiskCell.properties.score) * 100)}%</span>{selectedRiskCell.properties.prediction_date && <span>TANGGAL {selectedRiskCell.properties.prediction_date}</span>}<span>{selectedRiskCell.properties.province}</span>{selectedRiskCell.properties.drivers.length > 0 && <span>{selectedRiskCell.properties.drivers[0]}</span>}</div>}
+           {!selectedProvince && hoverRiskCell && <div className="map-tooltip province-tooltip" style={{ left: Math.max(8, Math.min(hoverRiskCell.point[0] + 12, window.innerWidth - 248)), top: Math.max(8, Math.min(hoverRiskCell.point[1] + 12, window.innerHeight - 176)) }} role="status"><div className="tooltip-head"><strong>Grid {hoverRiskCell.properties.cell_id}</strong><span className={`level-chip risk-level-${hoverRiskCell.properties.level ?? 1} tooltip-badge`}><span className="level-bars" aria-hidden="true">{[1, 2, 3, 4].map((bar) => <i key={bar} className={bar <= (hoverRiskCell.properties.level ?? 1) ? 'filled' : ''} />)}</span>{riskLevelName(hoverRiskCell.properties.level ?? 1)}</span></div><span>PELUANG {Math.round((hoverRiskCell.properties.probability ?? hoverRiskCell.properties.score) * 100)}%</span><span>{hoverRiskCell.properties.province}</span>{hoverRiskCell.properties.prediction_date && <span>TANGGAL {hoverRiskCell.properties.prediction_date}</span>}</div>}
            {!selectedProvince && hoverProvince && !hoverRiskCell && <div className="map-tooltip province-tooltip" style={tooltipStyle} role="status"><div className="tooltip-head"><strong>{hoverProvince.properties.province}</strong>{!hoverProvince.properties.has_data ? <span className="tooltip-empty">TANPA DATA</span> : <span className={`level-chip risk-level-${hoverProvince.properties.level} tooltip-badge`}><span className="level-bars" aria-hidden="true">{[1, 2, 3, 4].map((bar) => <i key={bar} className={bar <= (hoverProvince.properties.level ?? 1) ? 'filled' : ''} />)}</span>{riskLevelName(hoverProvince.properties.level ?? 1)}</span>}</div>{hoverProvince.properties.has_data && <><span>HOTSPOT 72 JAM {hoverProvince.properties.hotspot_72h ?? 0}</span><span>KABUPATEN TERDAMPAK {hoverProvince.properties.kabupaten_terdampak ?? 0}</span></>}</div>}
           {!selectedProvince && <div className="map-control-stack">
-            <fieldset className="horizon-control layer-control"><legend className="sr-only">Lapisan peta</legend><div className="layer-toggles">{([['satellite', 'Citra satelit'], ['risk', 'Risiko'], ['hotspots', horizon === 'd0' ? 'Hotspot aktual' : 'Hotspot prediksi']] as const).map(([key, label]) => <label className="layer-toggle" key={key}><input type="checkbox" checked={layerVisibility[key]} onChange={(event) => setLayerVisibility((current) => ({ ...current, [key]: event.target.checked }))} /><span>{label}</span></label>)}</div></fieldset><fieldset className="horizon-control"><legend className="sr-only">PERIODE</legend><div className="horizon-options">{HORIZONS.map((item) => <button className={`horizon-button${horizon === item.key ? ' is-selected' : ''}`} key={item.key} type="button" aria-pressed={horizon === item.key} onClick={() => setHorizon(item.key)}>{item.label}{horizon === item.key && <small>{new Date(Date.parse(meta?.generated_at ?? '2026-10-30T00:00:00Z') + (HORIZONS.find((entry) => entry.key === item.key)?.offsetDays ?? 0) * 86400000).toLocaleDateString('id-ID', { day: '2-digit', month: 'short', timeZone: 'Asia/Jakarta' }).toUpperCase()}</small>}</button>)}</div></fieldset>
+            <fieldset className="horizon-control layer-control"><legend className="sr-only">Lapisan peta</legend><div className="layer-toggles">{([['satellite', 'Citra satelit'], ['risk', 'Risiko'], ...(horizon === 'd0' ? [['hotspots', 'Hotspot aktual'] as const] : [])] as const).map(([key, label]) => <label className="layer-toggle" key={key}><input type="checkbox" checked={layerVisibility[key]} onChange={(event) => setLayerVisibility((current) => ({ ...current, [key]: event.target.checked }))} /><span>{label}</span></label>)}</div></fieldset><div className="horizon-control horizon-select-wrap"><label className="sr-only" htmlFor="map-horizon">Periode peta</label><select id="map-horizon" className="horizon-select" value={horizon} onChange={(event) => setHorizon(event.target.value as HorizonKey)}>{HORIZONS.map((item) => <option key={item.key} value={item.key}>{item.label.replace('MINGGU', 'Minggu').replace('AKTUAL', 'Aktual').replace('BESOK', 'Besok').replace('LUSA', 'Lusa')}</option>)}</select></div>
           </div>}
-          {selectedProvince && <DioramaErrorBoundary onReset={handleCloseDiorama}><ProvinceDiorama key={selectedProvince.properties.province} province={selectedProvince} horizon={horizon} generatedAt={meta?.generated_at} closing={dioramaClosing} onClose={handleCloseDiorama} onHorizonChange={setHorizon} /></DioramaErrorBoundary>}
+          {selectedProvince && <DioramaErrorBoundary onReset={handleCloseDiorama}><ProvinceDiorama key={selectedProvince.properties.province} province={selectedProvince} horizon={horizon} risk={layers?.risk} hotspots={layers?.hotspots} generatedAt={meta?.generated_at} closing={dioramaClosing} onClose={handleCloseDiorama} onHorizonChange={setHorizon} /></DioramaErrorBoundary>}
         </div>
       </section>
 
-      {meta?.is_sample && <span className="sample-tag map-sample-tag">DATA CONTOH · TITIK HOTSPOT SIMULASI</span>}<span className="sr-only" aria-live="polite">Peta {HORIZONS.find((item) => item.key === horizon)?.label} dipilih{selectedProvince ? `, ${selectedProvince.properties.province} dipilih` : ''}.</span>
+      {meta?.is_sample && <span className="sample-tag map-sample-tag">DATA HISTORIS · RISIKO BUKAN KONDISI TERKINI</span>}<span className="sr-only" aria-live="polite">Peta {HORIZONS.find((item) => item.key === horizon)?.label} dipilih{selectedProvince ? `, ${selectedProvince.properties.province} dipilih` : ''}.</span>
     </main>
   )
 }

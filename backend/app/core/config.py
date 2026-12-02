@@ -28,6 +28,7 @@ class Settings:
     supabase_url: str
     supabase_service_key: str
     r2_public_base_url: str
+    model_dir: str
     cors_origins: tuple[str, ...]
     stale_after_hours: int
     api_title: str = "APIKAH API"
@@ -40,7 +41,8 @@ def load_settings() -> Settings:
         supabase_url=os.getenv("SUPABASE_URL", ""),
         supabase_service_key=os.getenv("SUPABASE_SERVICE_KEY", ""),
         r2_public_base_url=os.getenv("R2_PUBLIC_BASE_URL", ""),
-        cors_origins=_csv(os.getenv("CORS_ORIGINS", "http://localhost:5173")),
+        model_dir=os.getenv("MODEL_DIR", "models"),
+        cors_origins=_csv(os.getenv("CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173")),
         stale_after_hours=int(os.getenv("STALE_AFTER_HOURS", "24")),
     )
 
