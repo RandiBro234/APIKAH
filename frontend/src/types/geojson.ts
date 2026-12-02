@@ -4,11 +4,13 @@ export type RiskLevel = 1 | 2 | 3 | 4
 
 export type RiskProperties = {
   cell_id: number
-  level: RiskLevel
+  level: RiskLevel | undefined
   score: number
   probability?: number
   prediction_date?: string
-  horizon?: 'd0' | 'd1' | 'd2' | 'd7'
+  horizon?: 'd0' | 'd1' | 'd2' | 'w1' | 'w2' | 'w3' | 'w4'
+  data_status?: 'operational' | 'historical'
+  data_as_of?: string | null
   province: string
   island: string
   drivers: string[]
@@ -53,12 +55,14 @@ export type ProvinceProperties = {
 
 export type DataMeta = {
   generated_at: string
-  data_hotspot_latest_at: string
+  data_hotspot_latest_at: string | null
   model_version: string
   data_version: string
   stale_after_hours: number
   is_sample: boolean
-  horizons?: Partial<Record<'h1' | 'h2' | 'h7', { prediction_date: string; file: string }>>
+  is_historical?: boolean
+  horizons?: number[]
+  data_as_of?: string | null
 }
 
 // --- Kabupaten/kota (ADM2). Lihat docs/KONTRAK-DATA-KABUPATEN.md ---

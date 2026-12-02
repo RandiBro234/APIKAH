@@ -15,7 +15,7 @@ router = APIRouter(tags=["meta"])
 
 @router.get("/meta", response_model=MetaResponse)
 def get_meta(db: Session = Depends(get_db)) -> MetaResponse:
-    run = queries.latest_successful_run(db)
+    run = queries.latest_operational_run(db) or queries.latest_successful_run(db)
     if run is None:
         raise HTTPException(status_code=404, detail="Belum ada run prediksi")
     latest_hotspot = queries.latest_hotspot_at(db)
@@ -25,7 +25,9 @@ def get_meta(db: Session = Depends(get_db)) -> MetaResponse:
         model_version=run.model_version,
         data_version=run.data_version,
         stale_after_hours=settings.stale_after_hours,
-        is_sample=False,
+        is_sample=bool(run.metrics.get("is_historical")),
         status=run.status,
         horizons=list(run.horizons or []),
+        is_historical=bool(run.metrics.get("is_historical")),
+        data_as_of=run.metrics.get("data_as_of"),
     )

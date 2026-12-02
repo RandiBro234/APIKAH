@@ -10,12 +10,12 @@ const HORIZONS = [
   { key: 'd0', label: 'Aktual' },
   { key: 'd1', label: 'Besok' },
   { key: 'd2', label: 'Lusa' },
-  { key: 'd7', label: 'Minggu depan' },
+  { key: 'w1', label: 'Minggu depan' },
 ]
 
 const STATS = [
   { value: '3,94 juta', label: 'deteksi hotspot satelit yang dianalisis, 2012 sampai 2026' },
-  { value: '1-3 hari', label: 'jangka waktu perkiraan ke depan' },
+  { value: 'Harian & pekanan', label: 'jangka waktu perkiraan ke depan' },
   { value: '4 level', label: 'tingkat risiko dengan arti yang jelas' },
   { value: '25 km', label: 'ukuran tiap area perkiraan' },
 ]
@@ -86,7 +86,7 @@ export function LandingPage() {
         if (top) {
           setFeatured({
             name: top.properties.province,
-            level: top.properties.level,
+            level: (top.properties.level ?? 1) as RiskLevel,
             drivers: (top.properties.drivers ?? []).slice(0, 3),
           })
         }
@@ -128,7 +128,6 @@ export function LandingPage() {
               </a>
             )
           })}
-
         </nav>
         <div className="topbar-right">
           <a className="top-pill" href="/peta">Buka dashboard</a>

@@ -1,12 +1,18 @@
 import { useEffect, useMemo, useState } from 'react'
-import { geoContains } from 'd3-geo'
-import { loadMapData } from './lib/map-data'
+import { loadMapData, pointInGeometry } from './lib/map-data'
+import { normalizeName } from './lib/slug'
 import type { DataMeta, HotspotFeatureCollection, KabupatenFeatureCollection, KabupatenRiskRecord } from './types/geojson'
 import { riskColor, RISK_LEVELS } from './lib/risk'
 import './PeringatanPage.css'
 
+const PROVINCE_LABELS: Record<string, string> = {
+  BangkaBelitung: 'Kepulauan Bangka Belitung',
+  Yogyakarta: 'DI Yogyakarta',
+  JakartaRaya: 'DKI Jakarta',
+}
+
 function formatProvinceName(name: string) {
-  return name.replace(/([a-z])([A-Z])/g, '$1 $2')
+  return PROVINCE_LABELS[name] ?? name.replace(/([a-z])([A-Z])/g, '$1 $2')
 }
 
 function levelLabel(level: number) {
@@ -17,9 +23,11 @@ function levelColor(level: number) {
   return riskColor(Math.max(1, Math.min(4, level)) as 1 | 2 | 3 | 4)
 }
 
-function formatUpdated(meta: DataMeta | null) {
-  if (!meta) return 'Belum tersedia'
-  return new Date(meta.generated_at).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Jakarta' }) + ' WIB'
+function formatUpdated(isoDate: string | null | undefined) {
+  if (!isoDate) return 'Belum tersedia'
+  const parsed = Date.parse(isoDate)
+  if (!Number.isFinite(parsed)) return 'Belum tersedia'
+  return new Date(parsed).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Jakarta' }) + ' WIB'
 }
 
 export function PeringatanPage() {
@@ -39,19 +47,12 @@ export function PeringatanPage() {
     void loadMapData('d1').then((data) => {
       if (!active) return
       setKabupatenRows(data.kabupaten.features.map((feature) => ({
-        kode: feature.properties.kode,
-        kabupaten: feature.properties.kabupaten,
-        provinsi: feature.properties.provinsi,
-        has_data: feature.properties.has_data,
-        level: feature.properties.level,
-        score: feature.properties.score,
-        hotspot_72h: feature.properties.hotspot_72h,
-        unmatched: feature.properties.unmatched,
+        ...feature.properties,
       })))
-       setKabupatenGeometries(data.kabupaten.features)
-       setHotspots(data.hotspots.features)
-       setRiskFeatures(data.risk.features)
-       setIsMock(data.kabupatenMeta.isMock || data.meta.is_sample)
+      setKabupatenGeometries(data.kabupaten.features)
+      setHotspots(data.hotspots.features)
+      setRiskFeatures(data.risk.features)
+      setIsMock(data.kabupatenMeta.isMock || Boolean(data.meta.is_historical))
       setMeta(data.meta)
       setState('ready')
     }).catch(() => {
@@ -73,7 +74,10 @@ export function PeringatanPage() {
   )
   const localHotspots = useMemo(() => {
     if (!selectedGeometry) return []
-    return hotspots.filter((feature) => geoContains(selectedGeometry, feature.geometry.coordinates as [number, number]))
+    return hotspots.filter((feature) => {
+      const [lon, lat] = feature.geometry.coordinates
+      return pointInGeometry(selectedGeometry.geometry, lon, lat)
+    })
   }, [hotspots, selectedGeometry])
   const recentHotspots = useMemo(() => {
     return localHotspots.filter((feature) => {
@@ -83,10 +87,33 @@ export function PeringatanPage() {
   }, [localHotspots, now])
   const localRisk = useMemo(() => {
     if (!selectedRow) return null
-    const provinceFeatures = riskFeatures.filter((feature) => feature.properties.province === selectedRow.provinsi)
-    if (!provinceFeatures.length) return null
-    const highest = provinceFeatures.reduce((best, feature) => feature.properties.level > best.properties.level ? feature : best)
-    return { level: highest.properties.level, score: highest.properties.score, province: selectedRow.provinsi, drivers: highest.properties.drivers }
+    const targetProvince = normalizeName(selectedRow.provinsi)
+    const provinceFeatures = riskFeatures.filter((feature) => normalizeName(feature.properties.province) === targetProvince)
+    const bestCell = provinceFeatures.length
+      ? provinceFeatures.reduce((best, feature) =>
+          (feature.properties.level ?? 0) > (best.properties.level ?? 0) ||
+          ((feature.properties.level ?? 0) === (best.properties.level ?? 0) && feature.properties.score > best.properties.score)
+            ? feature
+            : best,
+        )
+      : null
+    if (selectedRow.has_data && selectedRow.level) {
+      return {
+        level: selectedRow.level,
+        score: selectedRow.score ?? bestCell?.properties.score ?? null,
+        province: formatProvinceName(selectedRow.provinsi),
+        drivers: bestCell?.properties.drivers ?? [],
+        scopeLabel: 'tingkat kabupaten/kota',
+      }
+    }
+    if (!bestCell) return null
+    return {
+      level: bestCell.properties.level ?? 1,
+      score: bestCell.properties.score,
+      province: bestCell.properties.province,
+      drivers: bestCell.properties.drivers,
+      scopeLabel: 'tingkat provinsi',
+    }
   }, [riskFeatures, selectedRow])
 
   return (
@@ -96,7 +123,7 @@ export function PeringatanPage() {
         <nav className="main-nav" aria-label="Navigasi utama">
           <a className="nav-tab" href="/">Beranda</a><a className="nav-tab" href="/peta">Peta</a><a className="nav-tab" href="/wilayah">Wilayah</a><a className="nav-tab nav-active" href="/peringatan" aria-current="page">Peringatan</a><a className="nav-tab" href="/riwayat">Riwayat</a>
         </nav>
-        <span className="sample-label method-sample">Data contoh</span>
+        {meta?.is_historical && <span className="sample-label method-sample">DATA HISTORIS · {meta.data_as_of}</span>}
       </header>
 
       <section className="alert-content" aria-labelledby="alert-title">
@@ -107,8 +134,8 @@ export function PeringatanPage() {
         </div>
 
         <section className="alert-status" aria-label="Status pemantauan">
-          <div><span className="eyebrow">STATUS DATA</span><strong>{isMock ? 'DATA CONTOH KABUPATEN' : 'DATA OPERASIONAL'}</strong><span>Prediksi diperbarui {formatUpdated(meta)}</span></div>
-          <div><span className="eyebrow">DATA HOTSPOT</span><strong>{hotspotDataStale ? 'Pembaruan tidak terkini' : 'Pembaruan terkini'}</strong><span>Data sumber {formatUpdated(meta ? { ...meta, generated_at: meta.data_hotspot_latest_at } : null)}</span></div>
+          <div><span className="eyebrow">STATUS DATA</span><strong>{isMock ? 'DATA CONTOH KABUPATEN' : 'DATA OPERASIONAL'}</strong><span>Prediksi diperbarui {formatUpdated(meta?.generated_at)}</span></div>
+          <div><span className="eyebrow">DATA HOTSPOT</span><strong>{hotspotDataStale ? 'Pembaruan tidak terkini' : 'Pembaruan terkini'}</strong><span>Data sumber {formatUpdated(meta?.data_hotspot_latest_at)}</span></div>
         </section>
 
         <section className="alert-controls" aria-label="Filter pantauan">
@@ -126,7 +153,7 @@ export function PeringatanPage() {
             <div className="alert-local-overview">
               <div className="alert-local-risk">
                 <span className="eyebrow">RISIKO MUNCULNYA HOTSPOT BESOK</span>
-                {localRisk ? <><strong className="alert-local-level" style={{ color: levelColor(localRisk.level) }}>{levelLabel(localRisk.level)}</strong><span>Skor {Math.round(localRisk.score * 100)}% · tingkat provinsi</span></> : <><strong className="alert-local-level">Belum tersedia</strong><span>Belum ada prediksi untuk wilayah ini.</span></>}
+                {localRisk ? <><strong className="alert-local-level" style={{ color: levelColor(localRisk.level) }}>{levelLabel(localRisk.level)}</strong><span>{localRisk.score !== null ? `Skor ${Math.round(localRisk.score * 100)}% · ` : ''}{localRisk.scopeLabel}</span></> : <><strong className="alert-local-level">Belum tersedia</strong><span>Belum ada prediksi untuk wilayah ini.</span></>}
               </div>
               <div className="alert-local-observed">
                 <span className="eyebrow">HOTSPOT TERDETEKSI</span>
@@ -135,9 +162,9 @@ export function PeringatanPage() {
               </div>
             </div>
             <div className="alert-local-meta"><span>Data hotspot diperbarui {hotspotDataAt?.toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Jakarta' }) ?? 'belum tersedia'} WIB</span><a className="alert-link" href={`/peta?provinsi=${encodeURIComponent(selectedRow.provinsi)}&kabupaten=${encodeURIComponent(selectedRow.kabupaten)}`}>Lihat di peta</a></div>
-            {isMock && <p className="alert-mock-note">Data risiko kabupaten/kota masih contoh. Risiko yang tersedia mengikuti agregasi provinsi, bukan prediksi khusus kabupaten.</p>}
+            {isMock && <p className="alert-mock-note">Data risiko kabupaten/kota belum tersedia. Model menghasilkan grid historis, bukan prediksi khusus kabupaten.</p>}
             {localRisk?.drivers.length ? <div className="alert-reason"><span className="eyebrow">FAKTOR RISIKO PROVINSI</span><p>{localRisk.drivers.join(' ')}</p><span>Faktor ini merangkum provinsi, bukan kabupaten/kota.</span></div> : null}
-            <p className="alert-local-note">{isMock ? 'Contoh hitungan titik FIRMS dalam batas kabupaten/kota terpilih. ' : 'Jumlah dihitung dari titik FIRMS dalam batas kabupaten/kota terpilih. '}{localHotspots.length === 0 ? 'Tidak ada titik pada data yang dimuat.' : ''}</p>
+            <p className="alert-local-note">{isMock ? 'Deteksi hotspot tersimpan di API; angka risiko kabupaten belum tersedia. ' : 'Jumlah dihitung dari titik FIRMS dalam batas kabupaten/kota terpilih. '}{localHotspots.length === 0 ? 'Tidak ada titik pada data yang dimuat.' : ''}</p>
           </>}
         </section>
 

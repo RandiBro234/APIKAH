@@ -75,6 +75,23 @@ class PredictionLatest(Base):
     )
 
 
+class RegionalPrediction(Base):
+    __tablename__ = "regional_predictions"
+
+    run_id: Mapped[str] = mapped_column(
+        Text, ForeignKey("model_runs.run_id", ondelete="CASCADE"), primary_key=True
+    )
+    horizon: Mapped[str] = mapped_column(Text, primary_key=True)
+    region_code: Mapped[str] = mapped_column(Text, primary_key=True)
+    region_name: Mapped[str] = mapped_column(Text, nullable=False)
+    target_start_date: Mapped[date] = mapped_column(Date, nullable=False)
+    target_end_date: Mapped[date] = mapped_column(Date, nullable=False)
+    predicted_class: Mapped[int] = mapped_column(SmallInteger, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
 class HotspotRecent(Base):
     __tablename__ = "hotspots_recent"
 

@@ -10,17 +10,19 @@ Rencana lengkap ada di `docs/backend/RENCANA_BACKEND.md` (di-ignore Git).
 backend/
   app/
     main.py                 # entrypoint FastAPI
-    api/routes/             # health, meta, risk, hotspots, cells, regions, history, metrics
+    api/routes/             # health, meta, risk, hotspots, cells, regions, history, metrics, predictions
     core/                   # config dan koneksi database
     models/tables.py        # model SQLAlchemy
     schemas/risk.py         # skema respons Pydantic
     repositories/queries.py # query database
+    services/model_loader.py# pemuat artefak model XGBoost
   contracts/
     feature_contract.json   # kontrak fitur, grid, target, anti-bocor
+    feature_list.json       # daftar fitur model
     api_contract.md         # kontrak endpoint
   migrations/001_init.sql   # skema Postgres/Supabase
-  pipeline/run_daily.py     # skeleton pipeline harian (dry-run)
-  tests/test_contract.py    # tes kontrak (stdlib)
+  pipeline/run_daily.py     # pipeline harian
+  tests/                    # tes kontrak, config, model_loader, dan API
   Dockerfile
   render.yaml
   requirements.txt
@@ -28,23 +30,33 @@ backend/
 
 ## Menjalankan lokal
 
+Dari root repo (direkomendasikan memakai `.venv` di root):
+
 ```powershell
-cd backend
-python -m pip install -r requirements.txt
-$env:DATABASE_URL = "postgresql+psycopg://..."
-uvicorn app.main:app --reload
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r backend/requirements.txt
+Copy-Item backend\.env.example backend\.env   # isi DATABASE_URL jika belum ada
+uvicorn backend.app.main:app --reload --port 8002 --env-file backend/.env
 ```
 
-Tanpa `DATABASE_URL`, endpoint `/health` tetap hidup; endpoint data mengembalikan `503`.
+Atau dari direktori `backend/`:
+
+```powershell
+cd backend
+uvicorn app.main:app --reload --port 8002 --env-file .env
+```
+
+`backend/app/core/config.py` membaca variabel dari environment proses (tidak memuat `.env` otomatis), jadi flag `--env-file` atau `$env:DATABASE_URL` wajib diberikan. Tanpa `DATABASE_URL`, endpoint `/health` tetap hidup (`200`), sedangkan endpoint data mengembalikan `503`.
 
 ## Endpoint
 
 - `GET /health`
 - `GET /v1/meta`
-- `GET /v1/risk/{horizon}` (`d0`-`d3`, `h1`-`h21`, atau angka)
+- `GET /v1/risk/{horizon}` (`d0`, `h1`, `h2`, `w1`-`w4`, atau angka `0`-`28`)
 - `GET /v1/hotspots?hours=72`
 - `GET /v1/cells/{cell_id}?horizon=`
 - `GET /v1/regions?level=province&horizon=1`
+- `GET /v1/predictions/{horizon}`
 - `GET /v1/history` (501 sampai arsip R2 diimplementasikan)
 - `GET /v1/metrics?days=30`
 

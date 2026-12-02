@@ -11,21 +11,16 @@ GRID_STEP = 0.25
 
 
 def parse_horizon(value: str) -> int:
-    """Terima d0-d3, h1-h21, atau angka 0-21."""
+    horizons = {"d0": 0, "h1": 1, "h2": 2, "w1": 7, "w2": 14, "w3": 21, "w4": 28}
     raw = value.strip().lower()
-    if raw.startswith("d"):
-        raw = raw[1:]
-    elif raw.startswith("h"):
-        raw = raw[1:]
+    if raw in horizons:
+        return horizons[raw]
     try:
         horizon = int(raw)
     except ValueError as exc:
-        raise HTTPException(
-            status_code=400,
-            detail="horizon harus d0-d3, h1-h21, atau angka 0-21",
-        ) from exc
-    if horizon < 0 or horizon > 21:
-        raise HTTPException(status_code=400, detail="horizon di luar rentang 0-21")
+        raise HTTPException(status_code=400, detail="horizon harus h1, h2, w1, w2, w3, w4, atau angka 0-28") from exc
+    if horizon < 0 or horizon > 28:
+        raise HTTPException(status_code=400, detail="horizon di luar rentang 0-28")
     return horizon
 
 
